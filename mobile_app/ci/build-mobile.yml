@@ -1,0 +1,80 @@
+name: Build Mobile App (Android APK & iOS IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/build-mobile.yml'
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Hydrate Android platform files & run unit tests
+        working-directory: mobile_app
+        run: |
+          flutter create --platforms=android --org com.caulongarea .
+          flutter pub get
+          flutter test
+
+      - name: Build Android Release APK
+        working-directory: mobile_app
+        run: flutter build apk --release
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SportsHUDLive-Android-APK
+          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
+
+  build-ios:
+    name: Build iOS Unsigned IPA (macOS Cloud)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Hydrate iOS platform files & run unit tests
+        working-directory: mobile_app
+        run: |
+          flutter create --platforms=ios --org com.caulongarea .
+          flutter pub get
+          flutter test
+
+      - name: Build iOS App (No Codesign)
+        working-directory: mobile_app
+        run: |
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios/Payload/
+          cd build/ios && zip -r SportsHUDLive-iOS-unsigned.ipa Payload
+
+      - name: Upload iOS Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SportsHUDLive-iOS-IPA
+          path: mobile_app/build/ios/SportsHUDLive-iOS-unsigned.ipa
