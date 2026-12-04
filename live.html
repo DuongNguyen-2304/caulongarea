@@ -2,194 +2,219 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Sports HUD AI — Live Broadcast Studio (TikTok · Facebook · YouTube)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Sports HUD AI — Live Broadcast Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Bebas+Neue&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/live-studio.css">
 </head>
 <body>
-  <!-- Top Navigation -->
+  <!-- Compact 1-Row Pro Topbar -->
   <header class="studio-top">
     <div class="top-left">
-      <a class="back-link" href="index.html">← Sports HUD AI</a>
-      <span class="studio-badge"><span class="dot"></span> LIVE STUDIO</span>
-    </div>
-    <div class="top-actions">
-      <div class="room-pill" title="Mã phòng đồng bộ giữa máy bấm điểm và màn hình live">
-        <span>PHÒNG:</span>
+      <a class="icon-link" href="index.html" title="Quay lại Sports HUD AI" aria-label="Quay lại">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+      </a>
+      <span class="studio-badge"><span class="dot"></span>LIVE<span class="hide-xs"> STUDIO</span></span>
+      <span class="room-pill" title="Mã phòng đồng bộ">
+        <span class="room-lbl">ID</span>
         <strong id="room-code">------</strong>
-      </div>
-      <button type="button" class="btn primary" id="btn-copy-overlay">📋 Copy Link Overlay</button>
-      <button type="button" class="btn accent" id="btn-open-camera">📷 Camera Sạch (TikTok)</button>
-      <button type="button" class="btn ghost" id="btn-guide">❓ Hướng dẫn iPhone</button>
+      </span>
+    </div>
+
+    <div class="top-actions">
+      <button type="button" class="btn primary" id="btn-copy-overlay">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        <span>Copy<span class="hide-xs"> Overlay</span></span>
+      </button>
+      <button type="button" class="btn" id="btn-open-camera" title="Mở màn hình Camera Sạch để chia sẻ màn hình TikTok">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg>
+        <span class="hide-xs">Camera</span>
+      </button>
+      <button type="button" class="btn ghost icon-only" id="btn-guide" title="Hướng dẫn phát Live trên iPhone / Android / OBS" aria-label="Hướng dẫn">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+      </button>
     </div>
   </header>
 
-  <!-- Stream Health Telemetry Bar -->
+  <!-- Compact 1-Row Stream Health Telemetry Bar -->
   <section class="telemetry-bar" aria-label="Chỉ số sức khỏe luồng live">
-    <div class="tel-item" id="tel-sync">
+    <div class="tel-pill" id="tel-sync">
       <span class="tel-dot ok" id="tel-sync-dot"></span>
-      <div>
-        <div class="tel-label">ĐỒNG BỘ & MẠNG</div>
-        <div class="tel-val" id="tel-sync-val">Đang kết nối...</div>
-      </div>
+      <span class="tel-k">SYNC</span>
+      <span class="tel-val" id="tel-sync-val">Đang kết nối...</span>
     </div>
-    <div class="tel-item">
+    <div class="tel-pill">
       <span class="tel-dot ok" id="tel-fps-dot"></span>
-      <div>
-        <div class="tel-label">ĐỒ HỌA (FPS)</div>
-        <div class="tel-val" id="tel-fps-val">60 FPS</div>
-      </div>
+      <span class="tel-k">FPS</span>
+      <span class="tel-val" id="tel-fps-val">60</span>
     </div>
-    <div class="tel-item">
+    <div class="tel-pill">
       <span class="tel-dot ok" id="tel-dev-dot"></span>
-      <div>
-        <div class="tel-label">THIẾT BỊ / PIN</div>
-        <div class="tel-val" id="tel-dev-val">Ổn định</div>
-      </div>
+      <span class="tel-k">PIN</span>
+      <span class="tel-val" id="tel-dev-val">100%</span>
     </div>
-    <div class="tel-item tel-mic">
-      <button type="button" class="btn mini" id="btn-mic-toggle">🎙 Bật Mic & Bắt pha hay</button>
-      <div class="vu-wrap" title="Âm lượng Mic & Tự nhận diện tiếng đập cầu/hò reo">
-        <div class="vu-bar" id="vu-bar"></div>
-      </div>
+    <div class="tel-pill tel-mic">
+      <button type="button" class="mic-btn" id="btn-mic-toggle">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+        <span id="mic-btn-lbl">Bật Mic</span>
+      </button>
+      <div class="vu-wrap"><div class="vu-bar" id="vu-bar"></div></div>
       <span class="tel-val" id="tel-mic-val">Tắt</span>
     </div>
   </section>
 
-  <!-- Main Workspace -->
+  <!-- Main Workspace (Desktop: 2 Columns | Mobile: Controls first, Preview compact below) -->
   <main class="studio-grid">
-    <!-- Left Column: Live Preview & Quick Layout Switcher -->
+    <!-- Preview & Broadcast Scene Switcher -->
     <section class="preview-col">
-      <div class="card">
-        <div class="card-head">
-          <h2>Xem trước luồng phát sóng</h2>
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title-wrap">
+            <h2>Màn hình phát sóng</h2>
+            <span class="res-tag" id="res-tag">1920×1080</span>
+          </div>
           <div class="seg" role="group" aria-label="Tỷ lệ khung hình">
-            <button type="button" class="seg-btn active" data-layout="16:9">16:9 Ngang (YT/FB)</button>
-            <button type="button" class="seg-btn" data-layout="9:16">9:16 Dọc (TikTok)</button>
+            <button type="button" class="seg-btn active" data-layout="16:9">16:9 Ngang</button>
+            <button type="button" class="seg-btn" data-layout="9:16">9:16 Dọc</button>
           </div>
         </div>
+
+        <!-- Pixel-perfect WYSIWYG scaled preview stage -->
         <div class="preview-shell ratio-16-9" id="preview-shell">
-          <iframe id="overlay-iframe" title="Broadcast Overlay Preview"></iframe>
+          <iframe id="overlay-iframe" title="Broadcast Overlay Preview" scrolling="no"></iframe>
         </div>
-        <div class="scene-strip">
-          <span class="strip-label">Cảnh nhanh:</span>
-          <button type="button" class="scene-btn active" data-scene="live">🟢 Trực tiếp</button>
-          <button type="button" class="scene-btn" data-scene="intro">🏆 Intro Giải</button>
-          <button type="button" class="scene-btn" data-scene="lineup">👥 Đội hình</button>
-          <button type="button" class="scene-btn" data-scene="lower_third">📰 Chạy chữ</button>
-          <button type="button" class="scene-btn" id="btn-toggle-sb">👁 Ẩn/Hiện Điểm</button>
+
+        <!-- Hardware-style Scene Switcher Bus -->
+        <div class="scene-bus">
+          <button type="button" class="scene-btn active" data-scene="live">Trực tiếp</button>
+          <button type="button" class="scene-btn" data-scene="intro">Intro Giải</button>
+          <button type="button" class="scene-btn" data-scene="lineup">Đội hình</button>
+          <button type="button" class="scene-btn" data-scene="lower_third">Chạy chữ</button>
+          <button type="button" class="scene-btn" id="btn-toggle-sb">Ẩn điểm</button>
         </div>
       </div>
     </section>
 
-    <!-- Right Column: Operator Controls -->
+    <!-- Operator Controls -->
     <section class="control-col">
       <nav class="tabs" role="tablist">
-        <button type="button" class="tab active" data-tab="match">🏸 Bảng điểm & Replay</button>
-        <button type="button" class="tab" data-tab="teams">👕 VĐV & Màu áo</button>
-        <button type="button" class="tab" data-tab="graphics">🎬 Intro & Đồ họa</button>
+        <button type="button" class="tab active" data-tab="match">Bảng điểm & Replay</button>
+        <button type="button" class="tab" data-tab="teams">VĐV & Màu áo</button>
+        <button type="button" class="tab" data-tab="graphics">Intro & Đồ họa</button>
       </nav>
 
       <!-- TAB 1: MATCH & REPLAY -->
       <div class="tab-panel active" id="panel-match">
         <div class="score-cards">
-          <!-- Team A Card -->
+          <!-- Team A -->
           <div class="score-card" id="ctrl-card-0">
-            <div class="sc-top">
-              <span class="sc-swatch" id="ctrl-color-0"></span>
+            <div class="sc-bar" id="ctrl-color-0" style="background:#0ea5e9"></div>
+            <div class="sc-head">
               <span class="sc-side" id="ctrl-side-0">SÂN GẦN</span>
-              <span class="sc-sets">SET: <b id="ctrl-sets-0">0</b></span>
+              <span class="sc-sets">SET <b id="ctrl-sets-0">0</b></span>
             </div>
             <div class="sc-name" id="ctrl-name-0">NGUYỄN AN / TRẦN BÌNH</div>
-            <div class="sc-score-row">
-              <button type="button" class="btn-sub" data-sub="0" title="Trừ 1 điểm">−</button>
+            <div class="sc-body">
+              <button type="button" class="btn-sub" data-sub="0" aria-label="Trừ 1 điểm">−</button>
               <div class="sc-score" id="ctrl-score-0">0</div>
-              <button type="button" class="btn-plus" data-add="0">+1 ĐIỂM</button>
+              <button type="button" class="btn-plus" data-add="0">+1</button>
             </div>
           </div>
 
-          <!-- Team B Card -->
+          <!-- Team B -->
           <div class="score-card" id="ctrl-card-1">
-            <div class="sc-top">
-              <span class="sc-swatch" id="ctrl-color-1"></span>
+            <div class="sc-bar" id="ctrl-color-1" style="background:#ef4444"></div>
+            <div class="sc-head">
               <span class="sc-side" id="ctrl-side-1">SÂN XA</span>
-              <span class="sc-sets">SET: <b id="ctrl-sets-1">0</b></span>
+              <span class="sc-sets">SET <b id="ctrl-sets-1">0</b></span>
             </div>
             <div class="sc-name" id="ctrl-name-1">LÊ CƯỜNG / PHẠM DŨNG</div>
-            <div class="sc-score-row">
-              <button type="button" class="btn-sub" data-sub="1" title="Trừ 1 điểm">−</button>
+            <div class="sc-body">
+              <button type="button" class="btn-sub" data-sub="1" aria-label="Trừ 1 điểm">−</button>
               <div class="sc-score" id="ctrl-score-1">0</div>
-              <button type="button" class="btn-plus" data-add="1">+1 ĐIỂM</button>
+              <button type="button" class="btn-plus" data-add="1">+1</button>
             </div>
           </div>
         </div>
 
-        <div class="quick-actions">
-          <button type="button" class="btn" id="btn-undo">↩ Hoàn tác</button>
-          <button type="button" class="btn" id="btn-swap-court">⇄ Đổi sân Gần/Xa</button>
-          <button type="button" class="btn" id="btn-toggle-serve">🏸 Đổi giao cầu</button>
-          <button type="button" class="btn gold" id="btn-mark-hl">★ Đánh dấu pha hay</button>
-          <button type="button" class="btn danger" id="btn-reset-match">↺ Reset trận</button>
+        <!-- Secondary Match Actions -->
+        <div class="action-grid">
+          <button type="button" class="btn" id="btn-undo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+            <span>Hoàn tác</span>
+          </button>
+          <button type="button" class="btn" id="btn-swap-court">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
+            <span>Đổi sân</span>
+          </button>
+          <button type="button" class="btn" id="btn-toggle-serve">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>
+            <span>Giao cầu</span>
+          </button>
+          <button type="button" class="btn amber" id="btn-mark-hl">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span>Lưu pha hay</span>
+          </button>
         </div>
 
-        <!-- Instant Replay & Highlight Queue -->
-        <div class="card hl-card">
-          <div class="card-head">
-            <h3>🎬 Pha cầu đáng chú ý & Chiếu lại (Replay)</h3>
-            <div class="replay-controls">
-              <select id="sel-replay-speed" title="Tốc độ phát lại">
-                <option value="0.5">0.5x Chậm sâu</option>
-                <option value="0.6" selected>0.6x Chuẩn TV</option>
-                <option value="0.75">0.75x Nhanh</option>
+        <!-- Instant Replay Queue -->
+        <div class="panel">
+          <div class="panel-head">
+            <h3>Hàng đợi Highlight & Chiếu lại</h3>
+            <div class="replay-bar">
+              <select id="sel-replay-speed" aria-label="Tốc độ phát lại">
+                <option value="0.5">0.5x</option>
+                <option value="0.6" selected>0.6x</option>
+                <option value="0.75">0.75x</option>
               </select>
-              <button type="button" class="btn danger mini" id="btn-stop-replay">⏹ Dừng Replay</button>
+              <button type="button" class="btn danger mini" id="btn-stop-replay">Dừng Replay</button>
             </div>
           </div>
-          <p class="hint">Tự động lưu mốc khi bấm <b>+1 điểm</b> hoặc khi <b>Mic bắt tiếng đập cầu/hò reo</b>. Bấm <b>Chiếu lại</b> trong lúc 2 bên nhặt cầu.</p>
           <div id="hl-list" class="hl-list">
-            <div class="hl-empty">Chưa có pha cầu nào được đánh dấu. Bấm +1 điểm hoặc ★ Đánh dấu pha hay để tạo mốc Replay.</div>
+            <div class="hl-empty">Tự động lưu mốc khi bấm +1 điểm hoặc khi Mic bắt tiếng đập cầu/hò reo.</div>
+          </div>
+          <div class="panel-foot">
+            <button type="button" class="btn danger ghost mini" id="btn-reset-match">Đặt lại tỷ số trận đấu</button>
           </div>
         </div>
       </div>
 
       <!-- TAB 2: PLAYERS & SHIRT COLORS -->
       <div class="tab-panel" id="panel-teams">
-        <div class="card">
+        <div class="panel">
           <div class="form-row">
             <label>Thể thức
               <select id="inp-mode">
-                <option value="doubles">Đánh Đôi (2 vs 2)</option>
-                <option value="singles">Đánh Đơn (1 vs 1)</option>
+                <option value="doubles">Đánh Đôi (2v2)</option>
+                <option value="singles">Đánh Đơn (1v1)</option>
               </select>
             </label>
-            <label>Điểm thắng Set
+            <label>Điểm Set
               <select id="inp-target">
-                <option value="21">21 điểm (Cầu lông BWF)</option>
-                <option value="15">15 điểm (Phong trào)</option>
+                <option value="21">21 điểm (BWF)</option>
+                <option value="15">15 điểm</option>
                 <option value="11">11 điểm (Pickleball)</option>
               </select>
             </label>
             <label>Số Set
               <select id="inp-bestof">
-                <option value="3">BO3 (Thắng 2 set)</option>
-                <option value="1">1 Set duy nhất</option>
+                <option value="3">BO3</option>
+                <option value="1">1 Set</option>
               </select>
             </label>
           </div>
         </div>
 
         <div class="team-editors">
-          <!-- Team A Editor -->
-          <div class="card">
-            <h3>Đội 1 (<span id="ed-side-0">Sân Gần</span>)</h3>
+          <div class="panel">
+            <h3>Đội 1 · <span id="ed-side-0">Sân Gần</span></h3>
             <div class="form-col">
-              <label>Tên VĐV 1 <input id="inp-t0-p1" type="text" placeholder="VD: Nguyễn An"></label>
-              <label class="doubles-only">Tên VĐV 2 <input id="inp-t0-p2" type="text" placeholder="VD: Trần Bình"></label>
-              <label>CLB / Đơn vị <input id="inp-t0-club" type="text" placeholder="VD: CLB Hà Nội"></label>
-              <label>Màu áo nhận diện
+              <label>Tên VĐV 1 <input id="inp-t0-p1" type="text" placeholder="Nguyễn An"></label>
+              <label class="doubles-only">Tên VĐV 2 <input id="inp-t0-p2" type="text" placeholder="Trần Bình"></label>
+              <label>CLB / Đơn vị <input id="inp-t0-club" type="text" placeholder="CLB Hà Nội"></label>
+              <label>Màu áo
                 <div class="color-row">
                   <div class="swatches" id="swatches-0"></div>
                   <input id="inp-t0-color" type="color" value="#0ea5e9">
@@ -198,14 +223,13 @@
             </div>
           </div>
 
-          <!-- Team B Editor -->
-          <div class="card">
-            <h3>Đội 2 (<span id="ed-side-1">Sân Xa</span>)</h3>
+          <div class="panel">
+            <h3>Đội 2 · <span id="ed-side-1">Sân Xa</span></h3>
             <div class="form-col">
-              <label>Tên VĐV 1 <input id="inp-t1-p1" type="text" placeholder="VD: Lê Cường"></label>
-              <label class="doubles-only">Tên VĐV 2 <input id="inp-t1-p2" type="text" placeholder="VD: Phạm Dũng"></label>
-              <label>CLB / Đơn vị <input id="inp-t1-club" type="text" placeholder="VD: CLB TP.HCM"></label>
-              <label>Màu áo nhận diện
+              <label>Tên VĐV 1 <input id="inp-t1-p1" type="text" placeholder="Lê Cường"></label>
+              <label class="doubles-only">Tên VĐV 2 <input id="inp-t1-p2" type="text" placeholder="Phạm Dũng"></label>
+              <label>CLB / Đơn vị <input id="inp-t1-club" type="text" placeholder="CLB TP.HCM"></label>
+              <label>Màu áo
                 <div class="color-row">
                   <div class="swatches" id="swatches-1"></div>
                   <input id="inp-t1-color" type="color" value="#ef4444">
@@ -216,16 +240,16 @@
         </div>
       </div>
 
-      <!-- TAB 3: BROADCAST GRAPHICS (INTRO / LINEUP / LOWER THIRD) -->
+      <!-- TAB 3: BROADCAST GRAPHICS -->
       <div class="tab-panel" id="panel-graphics">
-        <div class="card">
-          <h3>Thông tin Giải đấu & Tính chất trận đấu</h3>
+        <div class="panel">
+          <h3>Giải đấu & Tính chất trận đấu</h3>
           <div class="form-col">
             <label>Tên giải đấu
-              <input id="inp-tourney" type="text" placeholder="VD: GIẢI CẦU LÔNG MỞ RỘNG 2026">
+              <input id="inp-tourney" type="text" placeholder="GIẢI CẦU LÔNG MỞ RỘNG 2026">
             </label>
-            <label>Tính chất trận đấu (Vòng đấu)
-              <input id="inp-stage" type="text" placeholder="VD: CHUNG KẾT ĐÔI NAM">
+            <label>Vòng đấu
+              <input id="inp-stage" type="text" placeholder="CHUNG KẾT ĐÔI NAM">
             </label>
             <div class="chip-row">
               <button type="button" class="chip" data-stage="GIAO HỮU">Giao hữu</button>
@@ -235,66 +259,56 @@
               <button type="button" class="chip" data-stage="CHUNG KẾT">Chung kết</button>
             </div>
             <div class="form-row">
-              <label>Tên sân <input id="inp-court" type="text" placeholder="VD: SÂN SỐ 1"></label>
-              <label>Nhà tài trợ / Kênh <input id="inp-sponsor" type="text" placeholder="VD: SPORTS HUD AI LIVE"></label>
+              <label>Tên sân <input id="inp-court" type="text" placeholder="SÂN SỐ 1"></label>
+              <label>Nhà tài trợ <input id="inp-sponsor" type="text" placeholder="SPORTS HUD AI LIVE"></label>
             </div>
           </div>
         </div>
 
-        <div class="card">
-          <h3>Chạy chữ Lower-Third (Thông báo nhanh trên sóng)</h3>
+        <div class="panel">
+          <h3>Chạy chữ Lower-Third</h3>
           <div class="form-col">
-            <label>Tiêu đề chính <input id="inp-lt-title" type="text" placeholder="VD: PHA ĐẬP CẦU CHÁY SÂN"></label>
-            <label>Dòng phụ <input id="inp-lt-sub" type="text" placeholder="VD: Phát trực tiếp 1080p · Bình luận viên Minh Quân"></label>
+            <label>Tiêu đề chính <input id="inp-lt-title" type="text"></label>
+            <label>Dòng phụ <input id="inp-lt-sub" type="text"></label>
           </div>
-          <div class="quick-actions" style="margin-top:12px">
-            <button type="button" class="btn primary" data-scene="intro">🏆 Phát Intro Giải đấu</button>
-            <button type="button" class="btn primary" data-scene="lineup">👥 Phát Đội hình ra sân</button>
-            <button type="button" class="btn accent" data-scene="lower_third">📰 Hiện Chạy chữ</button>
-            <button type="button" class="btn" data-scene="live">🟢 Về màn hình Trực tiếp</button>
+          <div class="scene-bus" style="margin-top:12px">
+            <button type="button" class="scene-btn" data-scene="intro">Phát Intro</button>
+            <button type="button" class="scene-btn" data-scene="lineup">Phát Đội hình</button>
+            <button type="button" class="scene-btn" data-scene="lower_third">Hiện Chạy chữ</button>
+            <button type="button" class="scene-btn" data-scene="live">Về Trực tiếp</button>
           </div>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Guide Modal (iPhone Moblin / PRISM Live / TikTok Screen / OBS) -->
+  <!-- Guide Modal -->
   <div id="guide-modal" class="modal" hidden>
     <div class="modal-box">
       <div class="modal-head">
-        <h2>📱 Hướng dẫn phát Live 0đ (iPhone · Android · PC)</h2>
-        <button type="button" class="btn ghost mini" id="btn-close-guide">✕ Đóng</button>
+        <h2>Hướng dẫn phát Live 0đ (iPhone · Android · OBS)</h2>
+        <button type="button" class="btn ghost mini" id="btn-close-guide">Đóng</button>
       </div>
       <div class="guide-body">
         <div class="guide-step">
-          <h4>Cách 1 (Khuyên dùng trên iPhone — Miễn phí, không logo): Dùng App <b>Moblin</b></h4>
+          <h4>1. iPhone (Khuyên dùng, không watermark) — App Moblin</h4>
           <ol>
-            <li>Tải app <b>Moblin</b> miễn phí trên App Store, cắm mic ngoài (USB-C / Lightning / Bluetooth).</li>
-            <li>Bấm nút <b>📋 Copy Link Overlay</b> ở thanh trên cùng của trang này.</li>
-            <li>Trong Moblin → <i>Scenes → Widgets → Thêm Browser Widget</i> → dán Link Overlay vừa copy (chọn 1920x1080 cho Ngang hoặc 1080x1920 cho Dọc).</li>
-            <li>Nhập RTMP Server & Stream Key của YouTube / Facebook / TikTok vào Moblin và bấm <b>Go Live</b>.</li>
-            <li>Mở trang <b>Live Studio</b> này trên 1 máy khác (hoặc máy tính) để bấm điểm, đổi màu áo, bật Intro & Replay từ xa hoàn toàn miễn phí!</li>
+            <li>Tải <b>Moblin</b> miễn phí trên App Store, kết nối mic ngoài (USB-C / Lightning / Bluetooth).</li>
+            <li>Bấm <b>Copy Overlay</b> ở góc trên → vào Moblin → <i>Scenes → Widgets → Browser Widget</i> → dán link (1920×1080 Ngang hoặc 1080×1920 Dọc).</li>
+            <li>Nhập RTMP YouTube / Facebook / TikTok và bấm <b>Go Live</b>.</li>
           </ol>
         </div>
         <div class="guide-step">
-          <h4>Cách 2 (Cả iPhone & Android): Dùng App <b>PRISM Live Studio</b></h4>
+          <h4>2. iPhone & Android — PRISM Live Studio</h4>
           <ol>
-            <li>Mở PRISM Live → chọn <i>Web Overlay (URL)</i> → dán <b>Link Overlay</b> vừa copy.</li>
-            <li>Chọn kênh YouTube / Facebook / TikTok và bấm Live.</li>
+            <li>Mở PRISM Live → thêm <i>Web Overlay (URL)</i> → dán link Overlay vừa copy → chọn kênh và Live.</li>
           </ol>
         </div>
         <div class="guide-step">
-          <h4>Cách 3 (TikTok chưa có Stream Key — Chỉ dùng 1 điện thoại): <b>TikTok Chia sẻ màn hình</b></h4>
+          <h4>3. TikTok chưa có Stream Key — Chia sẻ màn hình (1 điện thoại)</h4>
           <ol>
-            <li>Bấm nút <b>📷 Camera Sạch (TikTok)</b> ở thanh trên để mở màn hình Camera 1080p + Bảng điểm + Ring Buffer Replay thật.</li>
-            <li>Mở app TikTok gốc → <i>LIVE → Trò chơi di động (Phát màn hình)</i> → chuyển sang màn hình Camera Sạch để phát trực tiếp lên TikTok!</li>
-          </ol>
-        </div>
-        <div class="guide-step">
-          <h4>Cách 4 (Chuyên nghiệp — Điện thoại + Laptop/OBS):</h4>
-          <ol>
-            <li>Trên OBS Studio → Thêm nguồn <b>Browser Source</b> → dán <b>Link Overlay</b> (1920x1080).</li>
-            <li>Dùng điện thoại mở trang <b>Live Studio</b> này để bấm điểm, gọi Intro/Đội hình từ xa ngay tại sân.</li>
+            <li>Bấm nút <b>Camera</b> ở thanh trên để mở màn hình Camera 1080p + Bảng điểm + Replay thật.</li>
+            <li>Mở app TikTok → <i>LIVE → Trò chơi di động (Phát màn hình)</i> → chuyển sang màn hình Camera sạch để phát.</li>
           </ol>
         </div>
       </div>

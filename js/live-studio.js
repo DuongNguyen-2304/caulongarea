@@ -80,6 +80,9 @@ function renderController() {
   const shell = $('preview-shell');
   shell.classList.toggle('ratio-9-16', isPortrait);
   shell.classList.toggle('ratio-16-9', !isPortrait);
+  const resTag = $('res-tag');
+  if (resTag) resTag.textContent = isPortrait ? '1080×1920' : '1920×1080';
+  scalePreviewIframe();
 
   // Scene buttons
   const activeScene = state.graphics?.activeScene || 'live';
@@ -93,8 +96,8 @@ function renderController() {
     const t = state.teams[i];
     const sideText = t.courtSide === 'near' ? 'SÂN GẦN' : 'SÂN XA';
     $(`ctrl-color-${i}`).style.background = t.shirtColor;
-    $(`ctrl-card-${i}`).style.borderColor = t.serving ? t.shirtColor : 'rgba(148,163,184,0.22)';
-    $(`ctrl-side-${i}`).textContent = sideText + (t.serving ? ' · 🏸 GIAO CẦU' : '');
+    $(`ctrl-card-${i}`).style.borderColor = t.serving ? t.shirtColor : 'rgba(255,255,255,0.08)';
+    $(`ctrl-side-${i}`).textContent = sideText + (t.serving ? ' · GIAO CẦU' : '');
     $(`ctrl-sets-${i}`).textContent = String(t.sets);
     $(`ctrl-name-${i}`).textContent = getDisplayName(t, state.mode);
     $(`ctrl-score-${i}`).textContent = String(t.score);
@@ -252,7 +255,7 @@ let micRaf = 0;
 let lastAudioPeakTs = 0;
 
 async function toggleMicMonitor() {
-  const btn = $('btn-mic-toggle');
+  const lbl = $('mic-btn-lbl');
   const val = $('tel-mic-val');
   if (micStream) {
     cancelAnimationFrame(micRaf);
@@ -262,7 +265,7 @@ async function toggleMicMonitor() {
     micCtx = null;
     $('vu-bar').style.width = '0%';
     val.textContent = 'Tắt';
-    btn.textContent = '🎙 Bật Mic & Bắt pha hay';
+    if (lbl) lbl.textContent = 'Bật Mic';
     return;
   }
   try {
@@ -274,7 +277,7 @@ async function toggleMicMonitor() {
     src.connect(analyser);
 
     const data = new Uint8Array(analyser.fftSize);
-    btn.textContent = '🎙 Đang thu Mic (Tắt)';
+    if (lbl) lbl.textContent = 'Tắt Mic';
 
     const loop = () => {
       if (!micStream) return;
@@ -430,6 +433,28 @@ function bindEvents() {
     });
   });
 }
+
+// WYSIWYG Preview Scaling: render overlay at true broadcast resolution (1280x720 or 540x960)
+// and scale cleanly inside preview-shell so text & scorebug NEVER collide or truncate!
+function scalePreviewIframe() {
+  const shell = $('preview-shell');
+  const iframe = $('overlay-iframe');
+  if (!shell || !iframe) return;
+  const isPortrait = state.layout === '9:16';
+  const logicalW = isPortrait ? 540 : 1280;
+  const logicalH = isPortrait ? 960 : 720;
+  const rect = shell.getBoundingClientRect();
+  if (!rect.width) return;
+  const scale = rect.width / logicalW;
+  iframe.style.width = `${logicalW}px`;
+  iframe.style.height = `${logicalH}px`;
+  iframe.style.transform = `scale(${scale})`;
+}
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => scalePreviewIframe()).observe($('preview-shell'));
+}
+window.addEventListener('resize', scalePreviewIframe);
 
 // Init
 $('overlay-iframe').src = getOverlayUrl('preview=1');
