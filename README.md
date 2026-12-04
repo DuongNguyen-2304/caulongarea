@@ -1,15 +1,20 @@
-# 🏸 🏓 🎾 Sports HUD AI (Edit-badminton-clip-)
+# 🏸 🏓 🎾 Sports HUD AI (CauLongArea)
 
-> **Tạo video thể thao phong cách truyền hình trực tiếp chuyên nghiệp (Cầu lông · Pickleball · Tennis).**  
+> **Tạo video & Livestream thể thao phong cách truyền hình trực tiếp chuyên nghiệp (Cầu lông · Pickleball · Tennis).**  
 > Chạy trực tiếp 100% trên trình duyệt với **WebGPU & WebCodecs**, bảo mật tối đa — video không bao giờ tải lên bất kỳ máy chủ nào.
 
 🌐 **Trải nghiệm trực tiếp trên web (Live Demo):**  
-👉 **[https://duongng885623-jpg.github.io/Edit-badminton-clip-/](https://duongng885623-jpg.github.io/Edit-badminton-clip-/)**
+👉 **Phân tích Video HUD AI:** [https://duongnguyen-2304.github.io/caulongarea/](https://duongnguyen-2304.github.io/caulongarea/)  
+👉 **Live Broadcast Studio (TikTok · Facebook · YouTube):** [https://duongnguyen-2304.github.io/caulongarea/live.html](https://duongnguyen-2304.github.io/caulongarea/live.html)
 
 ---
 
 ## 🌟 Điểm nổi bật & Tính năng mới
 
+- **Live Broadcast Studio (TikTok · Facebook · YouTube — 0đ):**
+  - Hỗ trợ cả **16:9 Ngang (YouTube/Facebook)** và **9:16 Dọc (TikTok/Reels vùng an toàn)**.
+  - Bảng điểm chuẩn BWF, màu áo, sân gần/xa, Intro giải đấu, Đội hình ra sân, Lower-Third, chẩn đoán sức khỏe luồng (FPS/Mạng/Pin/Mic) và chiếu lại Highlight (Instant Replay Slow-Mo).
+  - Nhúng trực tiếp vào **Moblin (iPhone)**, **PRISM Live**, **OBS** hoặc chạy chế độ **Camera Sạch** cho TikTok Chia sẻ màn hình.
 - **Hỗ trợ 3 môn thể thao:**
   - 🏸 **Cầu lông (Badminton):** Kích thước chuẩn 13.4m × 6.1m, tính toán điểm đập cầu, tốc độ smash, vùng bao quát sân.
   - 🏓 **Pickleball:** Kích thước chuẩn 13.41m × 6.10m, vạch bếp (Non-volley Kitchen 2.13m), góc baseline và đường dóng chuẩn xác.
@@ -36,7 +41,8 @@
 ### Cách 1: Truy cập qua GitHub Pages (Được triển khai tự động)
 Truy cập trực tiếp đường link:
 ```text
-https://duongng885623-jpg.github.io/Edit-badminton-clip-/
+https://duongnguyen-2304.github.io/caulongarea/
+https://duongnguyen-2304.github.io/caulongarea/live.html
 ```
 *Lưu ý:* Vui lòng sử dụng trình duyệt hỗ trợ WebGPU (Google Chrome, Microsoft Edge, Brave hoặc Opera phiên bản mới nhất).
 
@@ -47,8 +53,8 @@ Nếu muốn chạy trực tiếp trên máy nội bộ hoặc mạng LAN:
 
 1. Clone repository:
 ```bash
-git clone https://github.com/duongng885623-jpg/Edit-badminton-clip-.git
-cd Edit-badminton-clip-
+git clone https://github.com/DuongNguyen-2304/caulongarea.git
+cd caulongarea
 ```
 
 2. Khởi chạy server nội bộ (yêu cầu Node.js):
