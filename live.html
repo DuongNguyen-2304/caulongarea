@@ -77,8 +77,21 @@
           </div>
           <div class="seg" role="group" aria-label="Tỷ lệ khung hình">
             <button type="button" class="seg-btn active" data-layout="16:9">16:9 Ngang</button>
-            <button type="button" class="seg-btn" data-layout="9:16">9:16 Dọc</button>
+            <button type="button" class="seg-btn" data-layout="9:16">9:16 TikTok</button>
           </div>
+        </div>
+
+        <!-- Compact HUD Style & TikTok Safe Zone Bar -->
+        <div class="hud-toolbar">
+          <div class="seg" role="group" aria-label="Kiểu bảng điểm">
+            <button type="button" class="seg-btn hud-btn active" data-hud="auto">Tự động</button>
+            <button type="button" class="seg-btn hud-btn" data-hud="tiktok_bar">Thanh ngang (68px)</button>
+            <button type="button" class="seg-btn hud-btn" data-hud="bwf">BWF 2 dòng</button>
+          </div>
+          <button type="button" class="btn mini safe-toggle active" id="btn-safe-zone" hidden title="Hiển thị vùng giao diện TikTok để kiểm tra không bị che chữ">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="9" y1="6" x2="15" y2="6"/><line x1="9" y1="18" x2="15" y2="18"/></svg>
+            <span>Khung TikTok</span>
+          </button>
         </div>
 
         <!-- Pixel-perfect WYSIWYG scaled preview stage -->

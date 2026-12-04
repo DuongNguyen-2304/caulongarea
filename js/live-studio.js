@@ -21,6 +21,7 @@ let roomId = (urlParams.get('room') || localStorage.getItem('shud_last_room') ||
 localStorage.setItem('shud_last_room', roomId);
 
 let state = loadInitialState(roomId);
+let safeZoneVisible = true;
 const sync = new LiveSync({
   role: 'controller',
   roomId,
@@ -74,9 +75,18 @@ function renderController() {
 
   // Layout buttons & preview shell
   const isPortrait = state.layout === '9:16';
-  document.querySelectorAll('.seg-btn').forEach((btn) => {
+  document.querySelectorAll('.seg-btn[data-layout]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.layout === state.layout);
   });
+  const hudStyle = state.graphics?.hudStyle || 'auto';
+  document.querySelectorAll('.hud-btn[data-hud]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.hud === hudStyle);
+  });
+  const safeBtn = $('btn-safe-zone');
+  if (safeBtn) {
+    safeBtn.hidden = !isPortrait;
+    safeBtn.classList.toggle('active', safeZoneVisible);
+  }
   const shell = $('preview-shell');
   shell.classList.toggle('ratio-9-16', isPortrait);
   shell.classList.toggle('ratio-16-9', !isPortrait);
@@ -322,11 +332,26 @@ function bindEvents() {
   });
 
   // Layout switcher (16:9 vs 9:16)
-  document.querySelectorAll('.seg-btn').forEach((btn) => {
+  document.querySelectorAll('.seg-btn[data-layout]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.layout = btn.dataset.layout;
       commit(state);
     });
+  });
+
+  // HUD style switcher (auto vs tiktok_bar vs bwf)
+  document.querySelectorAll('.hud-btn[data-hud]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.graphics.hudStyle = btn.dataset.hud;
+      commit(state);
+    });
+  });
+
+  // Preview-only TikTok Safe Zone Guide toggle
+  $('btn-safe-zone')?.addEventListener('click', () => {
+    safeZoneVisible = !safeZoneVisible;
+    $('btn-safe-zone').classList.toggle('active', safeZoneVisible);
+    $('overlay-iframe')?.contentWindow?.postMessage({ type: 'TOGGLE_SAFE_ZONE', enabled: safeZoneVisible }, '*');
   });
 
   // Scene buttons

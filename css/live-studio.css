@@ -304,6 +304,21 @@ button, a, select, input {
   color: var(--text);
 }
 
+.hud-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.safe-toggle[hidden] { display: none; }
+.safe-toggle.active {
+  background: rgba(225, 29, 72, 0.16);
+  border-color: rgba(225, 29, 72, 0.42);
+  color: #FDA4AF;
+}
+
 /* WYSIWYG Scaled Preview Shell (ZERO overlap, true 16:9 / 9:16 scale) */
 .preview-shell {
   position: relative;

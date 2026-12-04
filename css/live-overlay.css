@@ -1,8 +1,12 @@
+/* ==========================================================================
+   SPORTS HUD AI — BROADCAST OVERLAY (16:9 & 9:16 TIKTOK SAFE ZONE)
+   Broadcast-grade non-obstructive proportions · Full Vietnamese diacritics
+   ========================================================================== */
 :root {
-  --surface: rgba(11, 13, 18, 0.9);
-  --surface-solid: rgba(15, 18, 24, 0.96);
-  --surface-sub: rgba(255, 255, 255, 0.055);
-  --border: rgba(255, 255, 255, 0.12);
+  --surface: rgba(11, 13, 18, 0.88);
+  --surface-solid: rgba(13, 16, 22, 0.94);
+  --surface-sub: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.13);
   --border-subtle: rgba(255, 255, 255, 0.07);
   --text: #F8FAFC;
   --text-2: #CBD5E1;
@@ -27,11 +31,11 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Subtle realistic court backdrop only in preview iframe (?preview=1) */
+/* Subtle realistic badminton court backdrop ONLY in Studio preview (?preview=1) */
 body.is-preview {
   background:
-    radial-gradient(ellipse at 50% 62%, rgba(16, 110, 82, 0.42), rgba(10, 12, 16, 0.94) 72%),
-    linear-gradient(180deg, #0c1017 0%, #091815 100%);
+    radial-gradient(ellipse at 50% 56%, rgba(16, 118, 86, 0.44), rgba(10, 12, 16, 0.96) 76%),
+    linear-gradient(180deg, #0b0f16 0%, #091815 100%);
 }
 body.is-preview::after {
   content: '';
@@ -40,7 +44,7 @@ body.is-preview::after {
   pointer-events: none;
   background:
     linear-gradient(90deg, transparent 49.8%, rgba(255,255,255,0.06) 50%, transparent 50.2%),
-    linear-gradient(0deg, transparent 58%, rgba(255,255,255,0.08) 58.3%, transparent 58.6%);
+    linear-gradient(0deg, transparent 53%, rgba(255,255,255,0.09) 53.3%, transparent 53.6%);
 }
 
 .camera-bg,
@@ -59,38 +63,200 @@ body.is-preview::after {
   inset: 0;
   z-index: 10;
   pointer-events: none;
-  padding: 28px 32px;
 }
 
 /* =========================================================
-   1. TOP-RIGHT LIVE & CLOCK BUG
+   PREVIEW-ONLY TIKTOK 9:16 SAFE ZONE GUIDE
+   Exact TikTok LIVE UI zones on 540x960 canvas (1080x1920 @ 0.5x)
+   Top Unsafe: 0..118px (12.3%) | Bottom Unsafe: 632..960px (34.2%)
    ========================================================= */
-.live-pill {
+.tt-guide {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.tt-guide[hidden] { display: none; }
+
+.tt-top-zone {
   position: absolute;
-  top: 28px;
-  right: 32px;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 118px;
+  padding: 28px 14px 10px;
+  background: linear-gradient(180deg, rgba(225, 29, 72, 0.16) 0%, rgba(225, 29, 72, 0.07) 100%);
+  border-bottom: 1.5px dashed rgba(251, 113, 133, 0.48);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.tt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tt-host-pill {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 36px;
-  padding: 0 14px 0 6px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  padding: 3px 6px 3px 4px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.12);
 }
-.live-badge {
+.tt-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+}
+.tt-host-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tt-line {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.25);
+}
+.tt-line.w1 { width: 64px; }
+.tt-line.w2 { width: 42px; opacity: 0.6; }
+.tt-follow-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(254, 44, 85, 0.65);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 10px;
+  font-weight: 700;
+}
+.tt-viewers-wrap {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 5px;
+}
+.tt-viewer-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.36);
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.tt-close-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.36);
+  color: rgba(255, 255, 255, 0.7);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+.tt-rank-row {
+  display: flex;
+  align-items: center;
+}
+.tt-rank-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(225, 29, 72, 0.24);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #FDA4AF;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.tt-bottom-zone {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 324px;
+  padding: 16px 14px 18px;
+  background: linear-gradient(0deg, rgba(225, 29, 72, 0.18) 0%, rgba(225, 29, 72, 0.06) 100%);
+  border-top: 1.5px dashed rgba(251, 113, 133, 0.45);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 14px;
+}
+.tt-chat-ghost {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 78%;
+}
+.tt-chat-line {
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.tt-chat-line b { color: rgba(253, 164, 175, 0.85); margin-right: 4px; }
+.tt-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tt-input-ghost {
+  flex: 1;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 11.5px;
+  display: flex;
+  align-items: center;
+}
+.tt-icon-ghost {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.34);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* =========================================================
+   1. TOP-RIGHT LIVE & CLOCK BUG (16:9 Landscape)
+   ========================================================= */
+.live-pill {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 12px 0 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38);
+}
+.live-pill[hidden] { display: none; }
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
   background: var(--red);
   color: #fff;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
 }
@@ -102,61 +268,263 @@ body.is-preview::after {
   animation: pulseDot 1.4s ease-in-out infinite;
 }
 .live-stage {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.05em;
   color: var(--text);
   text-transform: uppercase;
   white-space: nowrap;
+  line-height: 1.4;
 }
 .live-div {
   width: 1px;
-  height: 14px;
+  height: 13px;
   background: rgba(255, 255, 255, 0.16);
 }
 .live-clock {
   font-family: var(--font-num);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.04em;
   color: var(--text-2);
 }
 
 /* =========================================================
-   2. PRO BWF-STYLE SCOREBUG (16:9)
+   2A. ULTRA-SLIM HORIZONTAL SCOREBAR (68px tall — TikTok 9:16 Default)
+   Occupies < 7% of vertical screen height · Zero court obstruction
    ========================================================= */
-.scorebug {
+.scorebar {
   position: absolute;
-  top: 28px;
-  left: 32px;
-  width: 416px;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(640px, calc(100% - 48px));
   background: var(--surface-solid);
   border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.scorebar[hidden] { display: none; }
+.scorebar.hidden-bug {
+  opacity: 0;
+  transform: translate(-50%, -12px);
+}
+
+.sbar-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 10px 0 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.sbar-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--red);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+}
+.sbar-live .live-dot { width: 5px; height: 5px; }
+.sbar-stage {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-2);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.45;
+  flex: 1;
+}
+.sbar-history {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sbar-history[hidden] { display: none; }
+.sbar-status {
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--amber);
+  color: #090B0E;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+.sbar-status[hidden] { display: none; }
+.sbar-clock {
+  font-family: var(--font-num);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.sbar-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  min-height: 46px;
+}
+
+.sbar-team {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  transition: background 0.2s ease;
+}
+.sbar-team.left { padding-right: 8px; }
+.sbar-team.right { padding-left: 8px; justify-content: flex-end; }
+.sbar-team.is-serving { background: rgba(255, 255, 255, 0.04); }
+.sbar-team.score-flash { animation: scoreFlash 0.55s ease; }
+
+.sbar-color {
+  width: 4px;
+  align-self: stretch;
+  flex-shrink: 0;
+}
+
+.sbar-names {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0px;
+  min-width: 0;
+  flex: 1;
+  padding: 4px 2px;
+}
+.sbar-team.right .sbar-names { text-align: right; }
+
+.sbar-p {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text);
+  letter-spacing: 0.01em;
+  line-height: 1.42;
+  padding: 1px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sbar-names.is-singles .sbar-p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sbar-center {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+  background: var(--surface-sub);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+.sbar-set {
+  font-family: var(--font-num);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--muted);
+  min-width: 14px;
+  text-align: center;
+}
+.sbar-score {
+  font-family: var(--font-num);
+  font-size: 30px;
+  font-weight: 800;
+  color: #fff;
+  min-width: 28px;
+  text-align: center;
+  line-height: 1;
+}
+.sbar-sep {
+  font-family: var(--font-num);
+  font-size: 18px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.25);
+  margin: 0 1px;
+}
+
+/* =========================================================
+   2B. PRO COMPACT BWF-STYLE 2-ROW SCOREBUG (16:9 Default: 356px x 114px)
+   ========================================================= */
+.scorebug {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  width: 356px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.scorebug[hidden] { display: none; }
 .scorebug.hidden-bug {
   opacity: 0;
-  transform: translateY(-14px);
+  transform: translateY(-12px);
 }
 
 .sb-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  height: 34px;
-  padding: 0 12px;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
   background: rgba(255, 255, 255, 0.04);
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+.sb-live-mini {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--red);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  flex-shrink: 0;
+}
+.sb-live-mini .live-dot { width: 5px; height: 5px; }
+.sb-clock-mini {
+  display: none;
+  font-family: var(--font-num);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--muted);
+  flex-shrink: 0;
 }
 .sb-tournament {
   color: var(--text-2);
@@ -164,7 +532,8 @@ body.is-preview::after {
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.5;
-  padding: 2px 0;
+  padding: 1px 0;
+  flex: 1;
 }
 .sb-court {
   color: var(--muted);
@@ -175,45 +544,42 @@ body.is-preview::after {
 
 .sb-row {
   display: grid;
-  grid-template-columns: 5px minmax(0, 1fr) 44px 62px;
+  grid-template-columns: 4px minmax(0, 1fr) 36px 52px;
   align-items: stretch;
-  min-height: 58px;
+  min-height: 46px;
   border-bottom: 1px solid var(--border-subtle);
   transition: background 0.2s ease;
 }
 .sb-row:last-child { border-bottom: none; }
-.sb-row.is-serving { background: rgba(255, 255, 255, 0.035); }
+.sb-row.is-serving { background: rgba(255, 255, 255, 0.04); }
 .sb-row.score-flash { animation: scoreFlash 0.55s ease; }
 
-.sb-color {
-  width: 5px;
-  height: 100%;
-}
+.sb-color { width: 4px; height: 100%; }
 
 .sb-info {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
-  padding: 6px 12px;
+  gap: 1px;
+  padding: 4px 10px;
   min-width: 0;
 }
 .sb-name-line {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 .sb-name {
-  font-size: 14px;
+  font-size: 12.5px;
   font-weight: 800;
   letter-spacing: 0.015em;
   color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.5;
-  padding: 2px 0 1px;
+  line-height: 1.48;
+  padding: 2px 0 0;
 }
 .sb-serve {
   display: inline-flex;
@@ -221,40 +587,39 @@ body.is-preview::after {
   justify-content: center;
   color: var(--amber);
   flex-shrink: 0;
-  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.65));
+  filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.7));
 }
 .sb-serve[hidden] { display: none; }
 
 .sb-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 .sb-side {
   display: inline-flex;
   align-items: center;
-  height: 19px;
-  padding: 0 6px;
+  height: 15px;
+  padding: 0 5px;
   border-radius: 3px;
-  font-size: 9.5px;
+  font-size: 8.5px;
   font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1.4;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
 }
-.sb-side.side-near { background: rgba(255, 255, 255, 0.12); color: #E2E8F0; }
+.sb-side.side-near { background: rgba(255, 255, 255, 0.13); color: #E2E8F0; }
 .sb-side.side-far  { background: rgba(255, 255, 255, 0.07); color: #94A3B8; }
 .sb-club {
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.45;
-  padding: 1px 0;
+  line-height: 1.4;
 }
 
 .sb-sets {
@@ -262,7 +627,7 @@ body.is-preview::after {
   align-items: center;
   justify-content: center;
   font-family: var(--font-num);
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--muted);
   border-left: 1px solid var(--border-subtle);
@@ -272,7 +637,7 @@ body.is-preview::after {
   align-items: center;
   justify-content: center;
   font-family: var(--font-num);
-  font-size: 34px;
+  font-size: 29px;
   font-weight: 800;
   color: #fff;
   background: var(--surface-sub);
@@ -285,23 +650,23 @@ body.is-preview::after {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 28px;
-  padding: 0 12px;
+  height: 24px;
+  padding: 0 10px;
   background: rgba(0, 0, 0, 0.35);
   border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
 }
 .sb-footer[hidden] { display: none; }
 .sb-history { color: var(--muted); white-space: nowrap; }
 .sb-status-pill {
-  padding: 2px 8px;
-  border-radius: 4px;
+  padding: 1px 7px;
+  border-radius: 3px;
   background: var(--amber);
   color: #090B0E;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 900;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
 }
 .sb-status-pill[hidden] { display: none; }
 
@@ -314,7 +679,7 @@ body.is-preview::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 32px;
+  padding: 28px;
   background: rgba(6, 8, 12, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -324,11 +689,11 @@ body.is-preview::after {
 
 .intro-card,
 .lineup-card {
-  width: min(760px, 92%);
+  width: min(740px, 92%);
   background: var(--surface-solid);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 28px 32px;
+  padding: 26px 30px;
   box-shadow: 0 28px 72px rgba(0, 0, 0, 0.7);
 }
 .intro-top {
@@ -336,64 +701,64 @@ body.is-preview::after {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-subtle);
 }
 .intro-kicker {
   display: inline-flex;
   align-items: center;
-  height: 26px;
+  height: 24px;
   padding: 0 10px;
   border-radius: 5px;
   background: var(--red);
   color: #fff;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .intro-court {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: var(--muted);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .intro-title {
-  margin-top: 18px;
-  font-size: 28px;
+  margin-top: 16px;
+  font-size: 26px;
   font-weight: 800;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  line-height: 1.25;
+  line-height: 1.35;
 }
 .intro-vs {
-  margin-top: 22px;
+  margin-top: 20px;
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: stretch;
-  gap: 16px;
+  gap: 14px;
 }
 .intro-team {
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  padding: 16px;
+  padding: 14px;
 }
 .intro-bar {
-  width: 40px;
-  height: 5px;
+  width: 36px;
+  height: 4px;
   border-radius: 99px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .intro-team-name {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.4;
 }
 .intro-team-club {
-  margin-top: 6px;
-  font-size: 11px;
+  margin-top: 5px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--muted);
   letter-spacing: 0.06em;
@@ -401,70 +766,69 @@ body.is-preview::after {
 }
 .intro-vs-badge {
   align-self: center;
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   background: #F8FAFC;
   color: #090B0E;
   font-family: var(--font-num);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 800;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 .intro-footer {
-  margin-top: 20px;
-  padding-top: 14px;
+  margin-top: 18px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 700;
   color: var(--muted);
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
-/* Lineup */
 .lineup-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 14px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-subtle);
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
-.lineup-tag { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; }
-.lineup-stage { font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; }
-.lineup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.lineup-tag { font-size: 15px; font-weight: 800; letter-spacing: 0.06em; }
+.lineup-stage { font-size: 11.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; }
+.lineup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .lineup-box {
   background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  padding: 18px;
+  padding: 16px;
 }
-.lineup-shirt { width: 40px; height: 5px; border-radius: 99px; margin-bottom: 12px; }
-.lineup-side { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: 0.08em; }
+.lineup-shirt { width: 36px; height: 4px; border-radius: 99px; margin-bottom: 10px; }
+.lineup-side { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.08em; }
 .lineup-players {
-  margin-top: 10px;
+  margin-top: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 18px;
+  gap: 5px;
+  font-size: 17px;
   font-weight: 800;
-  line-height: 1.25;
+  line-height: 1.38;
 }
-.lineup-club { margin-top: 12px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.lineup-club { margin-top: 10px; font-size: 11px; font-weight: 600; color: var(--muted); }
 
 /* =========================================================
    4. LOWER-THIRD & REPLAY & FX
    ========================================================= */
 .lower-third {
   position: absolute;
-  left: 32px;
-  bottom: 36px;
+  left: 24px;
+  bottom: 28px;
   display: flex;
   align-items: stretch;
-  max-width: 520px;
+  max-width: 480px;
   background: var(--surface-solid);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -473,10 +837,10 @@ body.is-preview::after {
   animation: slideLeft 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .lower-third[hidden] { display: none; }
-.lt-accent { width: 5px; background: var(--red); }
-.lt-content { padding: 12px 18px; }
-.lt-title { font-size: 16px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; }
-.lt-subtitle { margin-top: 3px; font-size: 12px; color: var(--text-2); }
+.lt-accent { width: 4px; background: var(--red); }
+.lt-content { padding: 10px 16px; }
+.lt-title { font-size: 15px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; line-height: 1.4; }
+.lt-subtitle { margin-top: 2px; font-size: 11.5px; color: var(--text-2); line-height: 1.4; }
 
 .replay-stinger {
   position: absolute;
@@ -498,7 +862,7 @@ body.is-preview::after {
 .stinger-text {
   position: relative;
   font-family: var(--font-num);
-  font-size: 96px;
+  font-size: 88px;
   font-weight: 800;
   letter-spacing: 0.14em;
   color: #fff;
@@ -507,33 +871,33 @@ body.is-preview::after {
 
 .replay-bug {
   position: absolute;
-  top: 28px;
-  right: 32px;
+  top: 20px;
+  right: 24px;
   z-index: 30;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 7px;
   background: var(--red);
   color: #fff;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   letter-spacing: 0.06em;
-  box-shadow: 0 10px 28px rgba(225, 29, 72, 0.45);
+  box-shadow: 0 10px 26px rgba(225, 29, 72, 0.45);
 }
 .replay-bug[hidden] { display: none; }
-.replay-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pulseDot 0.8s infinite; }
+.replay-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: pulseDot 0.8s infinite; }
 .replay-speed {
-  padding: 2px 6px;
+  padding: 1px 6px;
   border-radius: 4px;
   background: rgba(0, 0, 0, 0.28);
   font-family: var(--font-num);
-  font-size: 14px;
+  font-size: 13.5px;
 }
 .replay-label {
-  max-width: 220px;
+  max-width: 210px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -542,56 +906,100 @@ body.is-preview::after {
 .fx-banner {
   position: absolute;
   left: 50%;
-  bottom: 36px;
+  bottom: 28px;
   transform: translateX(-50%);
   display: flex;
   align-items: stretch;
   background: var(--surface-solid);
   border: 1px solid rgba(245, 158, 11, 0.45);
-  border-radius: 10px;
+  border-radius: 9px;
   overflow: hidden;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
   animation: popUp 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .fx-banner[hidden] { display: none; }
-.fx-accent { width: 6px; background: var(--amber); }
-.fx-body { padding: 10px 22px; text-align: center; }
-.fx-label { font-size: 11px; font-weight: 800; color: var(--amber); letter-spacing: 0.12em; }
-.fx-team { margin-top: 2px; font-size: 17px; font-weight: 800; white-space: nowrap; }
+.fx-accent { width: 5px; background: var(--amber); }
+.fx-body { padding: 8px 20px; text-align: center; }
+.fx-label { font-size: 10.5px; font-weight: 800; color: var(--amber); letter-spacing: 0.12em; }
+.fx-team { margin-top: 2px; font-size: 15.5px; font-weight: 800; white-space: nowrap; line-height: 1.4; }
 
 /* =========================================================
-   9:16 PORTRAIT LAYOUT (TikTok / Reels Safe Zone)
+   9:16 PORTRAIT LAYOUT — TIKTOK / REELS SAFE ZONE (540x960)
+   Top HUD starts at y=124px (100% clear of TikTok Host + Viewers bar)
+   Bottom elements sit at bottom: 336px (100% clear of TikTok Chat + Controls)
    ========================================================= */
-body.layout-9-16 .stage {
-  padding: 20px;
-}
 body.layout-9-16 .live-pill {
-  top: 20px;
-  left: 20px;
-  right: 20px;
-  justify-content: space-between;
-  height: 34px;
-  padding: 0 12px 0 6px;
+  display: none !important;
 }
-body.layout-9-16 .live-div { display: none; }
+
+body.layout-9-16 .scorebar {
+  top: 124px;
+  left: 14px;
+  right: 14px;
+  width: auto;
+  transform: none;
+}
+body.layout-9-16 .scorebar.hidden-bug {
+  transform: translateY(-10px);
+}
+
 body.layout-9-16 .scorebug {
-  top: 64px;
-  left: 20px;
-  right: 20px;
+  top: 124px;
+  left: 14px;
+  right: 14px;
   width: auto;
 }
-body.layout-9-16 .sb-row {
-  grid-template-columns: 5px minmax(0, 1fr) 40px 56px;
-  min-height: 54px;
+body.layout-9-16 .sb-live-mini,
+body.layout-9-16 .sb-clock-mini {
+  display: inline-flex;
 }
-body.layout-9-16 .sb-name { font-size: 13.5px; line-height: 1.5; }
-body.layout-9-16 .sb-score { font-size: 30px; }
-body.layout-9-16 .intro-vs { grid-template-columns: 1fr; }
-body.layout-9-16 .intro-vs-badge { margin: 0 auto; }
-body.layout-9-16 .lineup-grid { grid-template-columns: 1fr; }
-body.layout-9-16 .lower-third { left: 20px; right: 20px; bottom: 36%; max-width: none; }
-body.layout-9-16 .fx-banner { bottom: 38%; max-width: calc(100% - 40px); }
-body.layout-9-16 .replay-bug { top: auto; bottom: 36%; left: 20px; right: 20px; justify-content: center; }
+body.layout-9-16 .sb-court {
+  display: none;
+}
+body.layout-9-16 .sb-row {
+  grid-template-columns: 4px minmax(0, 1fr) 34px 48px;
+  min-height: 44px;
+}
+body.layout-9-16 .sb-name {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+body.layout-9-16 .sb-score {
+  font-size: 27px;
+}
+
+/* Intro / Lineup centered safely inside TikTok middle clear zone */
+body.layout-9-16 .scene-modal {
+  padding: 128px 18px 340px;
+}
+body.layout-9-16 .intro-card,
+body.layout-9-16 .lineup-card {
+  width: 100%;
+  padding: 18px 20px;
+}
+body.layout-9-16 .intro-title { font-size: 20px; margin-top: 12px; }
+body.layout-9-16 .intro-vs { grid-template-columns: 1fr; gap: 10px; margin-top: 14px; }
+body.layout-9-16 .intro-vs-badge { margin: 0 auto; width: 34px; height: 34px; font-size: 17px; }
+body.layout-9-16 .lineup-grid { grid-template-columns: 1fr; gap: 10px; }
+
+/* Lower-Third, FX Banner & Replay Bug safely ABOVE TikTok Live Chat (336px from bottom) */
+body.layout-9-16 .lower-third {
+  left: 14px;
+  right: 14px;
+  bottom: 336px;
+  max-width: none;
+}
+body.layout-9-16 .fx-banner {
+  bottom: 338px;
+  max-width: calc(100% - 28px);
+}
+body.layout-9-16 .replay-bug {
+  top: auto;
+  bottom: 336px;
+  left: 14px;
+  right: 14px;
+  justify-content: center;
+}
 
 @keyframes pulseDot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 @keyframes scoreFlash { 0% { background: rgba(255, 255, 255, 0.16); } 100% { background: transparent; } }

@@ -67,6 +67,7 @@ export function createDefaultLiveState(roomId = generateRoomId()) {
     setHistory: [], // Array of [scoreA, scoreB]
     graphics: {
       scoreboardVisible: true,
+      hudStyle: 'auto', // 'auto' | 'tiktok_bar' | 'bwf'
       activeScene: 'live', // 'live' | 'intro' | 'lineup' | 'lower_third'
       lowerThird: {
         title: 'PHA ĐẬP CẦU CHÁY SÂN',

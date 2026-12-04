@@ -9,13 +9,50 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/live-overlay.css">
 </head>
-<body class="layout-16-9">
+<body class="layout-16-9 hud-bwf">
   <video id="camera-bg" class="camera-bg" autoplay playsinline muted hidden></video>
   <video id="replay-video" class="replay-video" playsinline muted hidden></video>
 
+  <!-- Preview-Only TikTok 9:16 Safe Zone Ghost Guide (never shown on live broadcast output) -->
+  <div id="tiktok-safe-guide" class="tt-guide" hidden aria-hidden="true">
+    <div class="tt-top-zone">
+      <div class="tt-row">
+        <div class="tt-host-pill">
+          <span class="tt-avatar"></span>
+          <span class="tt-host-lines">
+            <span class="tt-line w1"></span>
+            <span class="tt-line w2"></span>
+          </span>
+          <span class="tt-follow-pill">Follow</span>
+        </div>
+        <div class="tt-viewers-wrap">
+          <span class="tt-viewer-pill">1.2K</span>
+          <span class="tt-close-dot">×</span>
+        </div>
+      </div>
+      <div class="tt-rank-row">
+        <span class="tt-rank-pill">Vùng UI TikTok (Tránh đặt chữ)</span>
+      </div>
+    </div>
+
+    <div class="tt-bottom-zone">
+      <div class="tt-chat-ghost">
+        <div class="tt-chat-line"><b>user_badminton</b> Pha đập cầu cháy quá!</div>
+        <div class="tt-chat-line"><b>clb_hanoi</b> Cố lên set 2 anh em ơi</div>
+        <div class="tt-chat-line"><b>tiktok_live</b> Vùng bình luận & quà tặng TikTok</div>
+      </div>
+      <div class="tt-input-row">
+        <span class="tt-input-ghost">Thêm bình luận...</span>
+        <span class="tt-icon-ghost"></span>
+        <span class="tt-icon-ghost"></span>
+        <span class="tt-icon-ghost"></span>
+      </div>
+    </div>
+  </div>
+
   <div id="broadcast-stage" class="stage">
 
-    <!-- 1. Top-Right LIVE & Clock Bug -->
+    <!-- 1. Top-Right LIVE & Clock Bug (16:9 Broadcast) -->
     <div id="live-pill" class="live-pill">
       <span class="live-badge"><span class="live-dot"></span>LIVE</span>
       <span id="live-stage-text" class="live-stage">CHUNG KẾT ĐÔI NAM</span>
@@ -23,11 +60,58 @@
       <span id="live-clock" class="live-clock">00:00</span>
     </div>
 
-    <!-- 2. Pro BWF-Style Broadcast Scorebug -->
+    <!-- 2A. Ultra-Slim Horizontal Scorebar (Default for TikTok 9:16 — only 68px tall, 0% court obstruction) -->
+    <div id="scorebar" class="scorebar" hidden>
+      <div class="sbar-top">
+        <span class="sbar-live"><span class="live-dot"></span>LIVE</span>
+        <span id="sbar-stage" class="sbar-stage">CHUNG KẾT ĐÔI NAM</span>
+        <span id="sbar-history" class="sbar-history" hidden></span>
+        <span id="sbar-status" class="sbar-status" hidden>MATCH POINT</span>
+        <span id="sbar-clock" class="sbar-clock">00:00</span>
+      </div>
+      <div class="sbar-main">
+        <!-- Team A (Left) -->
+        <div id="sbar-team-0" class="sbar-team left">
+          <div id="sbar-color-0" class="sbar-color" style="background:#0ea5e9"></div>
+          <div class="sbar-names" id="sbar-names-0">
+            <span class="sbar-p">NGUYỄN AN</span>
+            <span class="sbar-p">TRẦN BÌNH</span>
+          </div>
+          <span id="sbar-serve-0" class="sb-serve" title="Đang giao cầu">
+            <svg width="9" height="9" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="4.5"/></svg>
+          </span>
+        </div>
+
+        <!-- Center Score Cluster -->
+        <div class="sbar-center">
+          <span id="sbar-sets-0" class="sbar-set">0</span>
+          <span id="sbar-score-0" class="sbar-score">0</span>
+          <span class="sbar-sep">-</span>
+          <span id="sbar-score-1" class="sbar-score">0</span>
+          <span id="sbar-sets-1" class="sbar-set">0</span>
+        </div>
+
+        <!-- Team B (Right) -->
+        <div id="sbar-team-1" class="sbar-team right">
+          <span id="sbar-serve-1" class="sb-serve" hidden title="Đang giao cầu">
+            <svg width="9" height="9" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="4.5"/></svg>
+          </span>
+          <div class="sbar-names" id="sbar-names-1">
+            <span class="sbar-p">LÊ CƯỜNG</span>
+            <span class="sbar-p">PHẠM DŨNG</span>
+          </div>
+          <div id="sbar-color-1" class="sbar-color" style="background:#ef4444"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2B. Pro Compact BWF-Style 2-Row Scorebug (Default for 16:9, optional for 9:16) -->
     <div id="scorebug" class="scorebug">
       <div class="sb-header">
+        <span class="sb-live-mini"><span class="live-dot"></span>LIVE</span>
         <span id="sb-tournament" class="sb-tournament">GIẢI CẦU LÔNG MỞ RỘNG 2026</span>
         <span id="sb-court" class="sb-court">SÂN SỐ 1</span>
+        <span id="sb-clock-mini" class="sb-clock-mini">00:00</span>
       </div>
 
       <div class="sb-body">
@@ -38,11 +122,11 @@
             <div class="sb-name-line">
               <span id="sb-name-0" class="sb-name">NGUYỄN AN / TRẦN BÌNH</span>
               <span id="sb-serve-0" class="sb-serve" title="Đang giao cầu" aria-label="Serving">
-                <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="4.5"/></svg>
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="4.5"/></svg>
               </span>
             </div>
             <div class="sb-meta">
-              <span id="sb-side-0" class="sb-side side-near">SÂN GẦN</span>
+              <span id="sb-side-0" class="sb-side side-near">GẦN</span>
               <span id="sb-club-0" class="sb-club">CLB HÀ NỘI</span>
             </div>
           </div>
@@ -57,11 +141,11 @@
             <div class="sb-name-line">
               <span id="sb-name-1" class="sb-name">LÊ CƯỜNG / PHẠM DŨNG</span>
               <span id="sb-serve-1" class="sb-serve" hidden title="Đang giao cầu" aria-label="Serving">
-                <svg width="11" height="11" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="4.5"/></svg>
+                <svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><circle cx="6" cy="6" r="4.5"/></svg>
               </span>
             </div>
             <div class="sb-meta">
-              <span id="sb-side-1" class="sb-side side-far">SÂN XA</span>
+              <span id="sb-side-1" class="sb-side side-far">XA</span>
               <span id="sb-club-1" class="sb-club">CLB TP.HCM</span>
             </div>
           </div>

@@ -21,6 +21,9 @@ if (forcedLayout === '9:16' || forcedLayout === '16:9') {
   state.layout = forcedLayout;
 }
 
+// Preview-only TikTok safe-zone guide (default ON in preview 9:16, never on live broadcast)
+let showSafeZoneGuide = isPreview && params.get('guide') !== '0';
+
 let prevScores = [0, 0];
 let lastFxTs = 0;
 let lastReplayTs = 0;
@@ -35,37 +38,120 @@ const RING_MAX_MS = 14000;
 
 const $ = (id) => document.getElementById(id);
 
-function applyLayout(layout) {
+function resolveHudStyle(s, isPortrait) {
+  const pref = s.graphics?.hudStyle || 'auto';
+  if (pref === 'tiktok_bar' || pref === 'bwf') return pref;
+  // Auto: ultra-slim horizontal bar on 9:16 TikTok, compact BWF 2-row on 16:9
+  return isPortrait ? 'tiktok_bar' : 'bwf';
+}
+
+function applyLayout(layout, hudStyle) {
   const isPortrait = layout === '9:16';
   document.body.classList.toggle('layout-9-16', isPortrait);
   document.body.classList.toggle('layout-16-9', !isPortrait);
+  document.body.classList.toggle('hud-tiktok-bar', hudStyle === 'tiktok_bar');
+  document.body.classList.toggle('hud-bwf', hudStyle !== 'tiktok_bar');
+
+  const guide = $('tiktok-safe-guide');
+  if (guide) {
+    guide.hidden = !(isPreview && isPortrait && showSafeZoneGuide);
+  }
+}
+
+function renderStackedNames(container, team, mode) {
+  container.innerHTML = '';
+  const p1 = (team.players?.[0] || '').trim();
+  const p2 = (team.players?.[1] || '').trim();
+  const isSingles = mode === 'singles' || !p2;
+  container.classList.toggle('is-singles', isSingles);
+
+  if (isSingles) {
+    const s = document.createElement('span');
+    s.className = 'sbar-p';
+    s.textContent = (p1 || team.name || 'VĐV').toUpperCase();
+    container.appendChild(s);
+  } else {
+    [p1, p2].forEach((name) => {
+      const s = document.createElement('span');
+      s.className = 'sbar-p';
+      s.textContent = name.toUpperCase();
+      container.appendChild(s);
+    });
+  }
+}
+
+function updateClocks() {
+  const t = formatElapsed(state.matchStartTs);
+  $('live-clock').textContent = t;
+  $('sbar-clock').textContent = t;
+  $('sb-clock-mini').textContent = t;
 }
 
 function render(s) {
   state = s;
-  applyLayout(forcedLayout || s.layout || '16:9');
+  const layout = forcedLayout || s.layout || '16:9';
+  const isPortrait = layout === '9:16';
+  const hudStyle = resolveHudStyle(s, isPortrait);
+  applyLayout(layout, hudStyle);
 
-  // 1. Live pill
+  const isVisible = !!s.graphics?.scoreboardVisible;
+  const useBar = hudStyle === 'tiktok_bar';
+
+  // 1. Live pill (16:9 BWF mode only; horizontal bar & 9:16 merge LIVE inside header)
+  const livePill = $('live-pill');
   $('live-stage-text').textContent = s.tournament?.stage || 'TRỰC TIẾP';
-  $('live-clock').textContent = formatElapsed(s.matchStartTs);
+  livePill.hidden = isPortrait || useBar || !!(s.graphics?.replay?.active);
+  updateClocks();
 
-  // 2. Scoreboard Bug
+  // 2. Toggle between Ultra-Slim Horizontal Scorebar vs Compact BWF 2-Row Scorebug
+  const sbar = $('scorebar');
   const sb = $('scorebug');
-  sb.classList.toggle('hidden-bug', !s.graphics?.scoreboardVisible);
+  sbar.hidden = !useBar;
+  sb.hidden = useBar;
+  sbar.classList.toggle('hidden-bug', !isVisible);
+  sb.classList.toggle('hidden-bug', !isVisible);
+
+  // Common set history & point status
+  const historyStr = (s.setHistory || []).map((pair, idx) => `S${idx + 1}: ${pair[0]}-${pair[1]}`).join(' · ');
+  const ptStatus = detectPointStatus(s);
+  const statusLabel = ptStatus ? (ptStatus.type === 'match_point' ? 'MATCH POINT' : 'SET POINT') : '';
+
+  // Populate Scorebar (Horizontal)
+  $('sbar-stage').textContent = s.tournament?.stage || s.tournament?.name || 'TRỰC TIẾP';
+  const sbarHist = $('sbar-history');
+  sbarHist.textContent = historyStr;
+  sbarHist.hidden = !historyStr;
+  const sbarStat = $('sbar-status');
+  sbarStat.textContent = statusLabel;
+  sbarStat.hidden = !ptStatus;
+
+  // Populate BWF 2-Row Scorebug
   $('sb-tournament').textContent = s.tournament?.name || 'SPORTS HUD AI LIVE';
   $('sb-court').textContent = s.tournament?.courtLabel || '';
 
   for (let i = 0; i < 2; i++) {
     const t = s.teams[i];
+    const color = t.shirtColor || (i === 0 ? '#0ea5e9' : '#ef4444');
+    const isNear = t.courtSide === 'near';
+
+    // Scorebar team
+    const sbarTeam = $(`sbar-team-${i}`);
+    sbarTeam.classList.toggle('is-serving', !!t.serving);
+    $(`sbar-color-${i}`).style.background = color;
+    renderStackedNames($(`sbar-names-${i}`), t, s.mode);
+    $(`sbar-serve-${i}`).hidden = !t.serving;
+    $(`sbar-sets-${i}`).textContent = String(t.sets ?? 0);
+    $(`sbar-score-${i}`).textContent = String(t.score ?? 0);
+
+    // BWF 2-Row team
     const row = $(`sb-row-${i}`);
     row.classList.toggle('is-serving', !!t.serving);
-    $(`sb-color-${i}`).style.background = t.shirtColor || '#0ea5e9';
+    $(`sb-color-${i}`).style.background = color;
     $(`sb-name-${i}`).textContent = getDisplayName(t, s.mode);
     $(`sb-serve-${i}`).hidden = !t.serving;
 
     const sideEl = $(`sb-side-${i}`);
-    const isNear = t.courtSide === 'near';
-    sideEl.textContent = isNear ? 'SÂN GẦN' : 'SÂN XA';
+    sideEl.textContent = isNear ? 'GẦN' : 'XA';
     sideEl.classList.toggle('side-near', isNear);
     sideEl.classList.toggle('side-far', !isNear);
 
@@ -74,27 +160,21 @@ function render(s) {
     $(`sb-score-${i}`).textContent = String(t.score ?? 0);
 
     if (t.score !== prevScores[i]) {
-      row.classList.remove('score-flash');
-      void row.offsetWidth;
-      row.classList.add('score-flash');
+      [row, sbarTeam].forEach((el) => {
+        el.classList.remove('score-flash');
+        void el.offsetWidth;
+        el.classList.add('score-flash');
+      });
       prevScores[i] = t.score;
     }
   }
 
-  // Footer: Set History + Match/Set Point pill
-  const historyStr = (s.setHistory || []).map((pair, idx) => `S${idx + 1}: ${pair[0]}-${pair[1]}`).join('  ·  ');
-  const ptStatus = detectPointStatus(s);
+  // BWF Footer
   const footer = $('sb-footer');
-  const histEl = $('sb-set-history');
+  $('sb-set-history').textContent = historyStr;
   const statusEl = $('sb-status-pill');
-
-  histEl.textContent = historyStr;
-  if (ptStatus) {
-    statusEl.hidden = false;
-    statusEl.textContent = ptStatus.type === 'match_point' ? 'MATCH POINT' : 'SET POINT';
-  } else {
-    statusEl.hidden = true;
-  }
+  statusEl.hidden = !ptStatus;
+  if (ptStatus) statusEl.textContent = statusLabel;
   footer.hidden = !historyStr && !ptStatus;
 
   // 3. Scenes: Intro / Lineup / Lower-Third
@@ -103,7 +183,6 @@ function render(s) {
   $('scene-lineup').hidden = scene !== 'lineup';
   $('scene-lower-third').hidden = scene !== 'lower_third';
 
-  // Populate Intro
   $('intro-stage').textContent = s.tournament?.stage || '';
   $('intro-tournament').textContent = s.tournament?.name || '';
   $('intro-court').textContent = s.tournament?.courtLabel || '';
@@ -115,7 +194,6 @@ function render(s) {
     $(`intro-club-${i}`).textContent = `${t.club || ''} · ${t.courtSide === 'near' ? 'SÂN GẦN' : 'SÂN XA'}`;
   }
 
-  // Populate Lineup
   $('lineup-stage').textContent = s.tournament?.stage || '';
   for (let i = 0; i < 2; i++) {
     const t = s.teams[i];
@@ -132,7 +210,6 @@ function render(s) {
     });
   }
 
-  // Populate Lower-Third
   $('lt-title').textContent = s.graphics?.lowerThird?.title || '';
   $('lt-subtitle').textContent = s.graphics?.lowerThird?.subtitle || '';
 
@@ -174,7 +251,6 @@ function triggerReplayOverlay(rep) {
   $('replay-speed').textContent = `${rep.speed || 0.6}x`;
   $('replay-label').textContent = rep.label || 'PHA CẦU ĐÁNG CHÚ Ý';
 
-  // Play Stinger Wipe
   stinger.hidden = false;
   setTimeout(() => {
     stinger.hidden = true;
@@ -183,7 +259,6 @@ function triggerReplayOverlay(rep) {
   livePill.hidden = true;
   bug.hidden = false;
 
-  // If ?camera=1 ring buffer has recorded chunks, play actual slow-mo video!
   if (enableCamera && ringChunks.length > 1) {
     const replayVideo = $('replay-video');
     const blob = new Blob(ringChunks.map((c) => c.blob), { type: ringChunks[0].blob.type || 'video/webm' });
@@ -208,7 +283,10 @@ function triggerReplayOverlay(rep) {
 function stopReplayOverlay() {
   clearTimeout(replayTimer);
   $('replay-bug').hidden = true;
-  $('live-pill').hidden = false;
+  const layout = forcedLayout || state.layout || '16:9';
+  const isPortrait = layout === '9:16';
+  const hudStyle = resolveHudStyle(state, isPortrait);
+  $('live-pill').hidden = isPortrait || hudStyle === 'tiktok_bar';
   const replayVideo = $('replay-video');
   if (!replayVideo.hidden) {
     replayVideo.pause();
@@ -234,7 +312,6 @@ async function initCleanCameraMode() {
     videoEl.srcObject = mediaStream;
     videoEl.hidden = false;
 
-    // Start lightweight Ring Buffer recorder for real on-device Replay
     if (typeof MediaRecorder !== 'undefined') {
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
         ? 'video/webm;codecs=vp8'
@@ -261,12 +338,18 @@ async function initCleanCameraMode() {
   }
 }
 
-// Keep live match clock ticking every second
-setInterval(() => {
-  $('live-clock').textContent = formatElapsed(state.matchStartTs);
-}, 1000);
+// Listen for preview-only safe-zone toggle from Live Studio parent frame
+window.addEventListener('message', (ev) => {
+  if (ev.data && ev.data.type === 'TOGGLE_SAFE_ZONE' && isPreview) {
+    showSafeZoneGuide = !!ev.data.enabled;
+    const layout = forcedLayout || state.layout || '16:9';
+    const isPortrait = layout === '9:16';
+    applyLayout(layout, resolveHudStyle(state, isPortrait));
+  }
+});
 
-// Initialize real-time sync
+setInterval(updateClocks, 1000);
+
 new LiveSync({
   role: 'overlay',
   roomId,
