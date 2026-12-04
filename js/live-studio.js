@@ -22,6 +22,13 @@ localStorage.setItem('shud_last_room', roomId);
 
 let state = loadInitialState(roomId);
 let safeZoneVisible = true;
+let blvModeActive = false;
+let pinnedCommentId = null;
+const blvComments = [
+  { id: 'c1', user: '@minh_badminton', text: 'Pha đập cầu chéo sân vừa rồi cháy quá BLV ơi!' },
+  { id: 'c2', user: '@clb_hanoi', text: 'Đội áo xanh đang dẫn set, cố lên anh em!' },
+  { id: 'c3', user: '@lan_anh', text: 'Cho hỏi cặp đôi sân xa tên gì vậy ạ?' },
+];
 const sync = new LiveSync({
   role: 'controller',
   roomId,
@@ -112,6 +119,25 @@ function renderController() {
     $(`ctrl-name-${i}`).textContent = getDisplayName(t, state.mode);
     $(`ctrl-score-${i}`).textContent = String(t.score);
     $(`ed-side-${i}`).textContent = sideText;
+
+    // Sync BLV 1-screen cockpit score cards
+    if ($(`blv-name-${i}`)) {
+      $(`blv-color-${i}`).style.background = t.shirtColor;
+      $(`blv-team-${i}`).style.borderColor = t.serving ? t.shirtColor : 'rgba(255,255,255,0.08)';
+      $(`blv-name-${i}`).textContent = getDisplayName(t, state.mode);
+      $(`blv-score-${i}`).textContent = String(t.score);
+    }
+  }
+
+  // Sync BLV scene buttons & ratio label
+  if ($('blv-btn-ratio')) {
+    $('blv-btn-ratio').textContent = isPortrait ? '9:16 TikTok' : '16:9 Ngang';
+    $('blv-preview-box').classList.toggle('ratio-16-9', !isPortrait);
+    document.querySelectorAll('[data-blv-scene]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.blvScene === activeScene);
+    });
+    $('blv-toggle-sb')?.classList.toggle('active', !state.graphics?.scoreboardVisible);
+    scaleBlvIframe();
   }
 
   // Doubles-only fields
@@ -354,6 +380,40 @@ function bindEvents() {
     $('overlay-iframe')?.contentWindow?.postMessage({ type: 'TOGGLE_SAFE_ZONE', enabled: safeZoneVisible }, '*');
   });
 
+  // Commentator 1-Screen Cockpit (BLV Mode)
+  $('btn-blv-mode')?.addEventListener('click', () => setBlvMode(true));
+  $('blv-btn-exit')?.addEventListener('click', () => setBlvMode(false));
+  $('blv-btn-ratio')?.addEventListener('click', () => {
+    state.layout = state.layout === '9:16' ? '16:9' : '9:16';
+    commit(state);
+  });
+  $('blv-undo')?.addEventListener('click', () => commit(undoPoint(state)));
+  $('blv-swap')?.addEventListener('click', () => commit(swapCourtSides(state)));
+  $('blv-replay')?.addEventListener('click', () => {
+    const latest = state.highlights?.[0] || { label: 'Pha cầu đáng chú ý vừa diễn ra' };
+    triggerReplay(latest);
+  });
+  $('blv-toggle-sb')?.addEventListener('click', () => {
+    state.graphics.scoreboardVisible = !state.graphics.scoreboardVisible;
+    commit(state);
+  });
+  document.querySelectorAll('[data-blv-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.graphics.activeScene = btn.dataset.blvScene;
+      commit(state);
+    });
+  });
+  $('blv-btn-add-cmt')?.addEventListener('click', () => {
+    const txt = prompt('Nhập câu hỏi / bình luận khán giả để ghim lên sóng:');
+    if (!txt || !txt.trim()) return;
+    blvComments.unshift({
+      id: `c_${Date.now()}`,
+      user: '@khan_gia',
+      text: txt.trim(),
+    });
+    renderBlvComments();
+  });
+
   // Scene buttons
   document.querySelectorAll('[data-scene]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -478,8 +538,73 @@ function scalePreviewIframe() {
 
 if (typeof ResizeObserver !== 'undefined') {
   new ResizeObserver(() => scalePreviewIframe()).observe($('preview-shell'));
+  if ($('blv-preview-box')) {
+    new ResizeObserver(() => scaleBlvIframe()).observe($('blv-preview-box'));
+  }
 }
-window.addEventListener('resize', scalePreviewIframe);
+window.addEventListener('resize', () => {
+  scalePreviewIframe();
+  scaleBlvIframe();
+});
+
+function scaleBlvIframe() {
+  if (!blvModeActive) return;
+  const box = $('blv-preview-box');
+  const iframe = $('blv-iframe');
+  if (!box || !iframe) return;
+  const isPortrait = state.layout === '9:16';
+  const logicalW = isPortrait ? 540 : 1280;
+  const logicalH = isPortrait ? 960 : 720;
+  const rect = box.getBoundingClientRect();
+  if (!rect.width) return;
+  const scale = rect.width / logicalW;
+  iframe.style.width = `${logicalW}px`;
+  iframe.style.height = `${logicalH}px`;
+  iframe.style.transform = `scale(${scale})`;
+}
+
+function renderBlvComments() {
+  const list = $('blv-chat-list');
+  if (!list) return;
+  list.innerHTML = '';
+  blvComments.forEach((c) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'blv-cmt' + (pinnedCommentId === c.id ? ' pinned' : '');
+    btn.innerHTML = `<span class="blv-cmt-text"><b>${escapeHtml(c.user)}</b>${escapeHtml(c.text)}</span><span class="blv-cmt-tag">${pinnedCommentId === c.id ? 'ĐANG HIỆN' : 'GHIM LÊN SÓNG'}</span>`;
+    btn.addEventListener('click', () => {
+      if (pinnedCommentId === c.id) {
+        pinnedCommentId = null;
+        state.graphics.activeScene = 'live';
+      } else {
+        pinnedCommentId = c.id;
+        state.graphics.lowerThird = {
+          title: `KHÁN GIẢ ${c.user.toUpperCase()}`,
+          subtitle: c.text,
+        };
+        state.graphics.activeScene = 'lower_third';
+      }
+      renderBlvComments();
+      commit(state);
+    });
+    list.appendChild(btn);
+  });
+}
+
+function setBlvMode(active) {
+  blvModeActive = active;
+  const el = $('blv-cockpit');
+  if (!el) return;
+  el.hidden = !active;
+  if (active) {
+    const iframe = $('blv-iframe');
+    if (iframe && !iframe.src) {
+      iframe.src = getOverlayUrl('preview=1');
+    }
+    renderBlvComments();
+    requestAnimationFrame(() => scaleBlvIframe());
+  }
+}
 
 // Init
 $('overlay-iframe').src = getOverlayUrl('preview=1');

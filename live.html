@@ -24,6 +24,10 @@
     </div>
 
     <div class="top-actions">
+      <button type="button" class="btn amber" id="btn-blv-mode" title="Chế độ Bình luận viên 1 màn hình: Xem Live + Bình luận + Bấm nút cùng lúc">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+        <span>BLV<span class="hide-xs"> 1 màn hình</span></span>
+      </button>
       <button type="button" class="btn primary" id="btn-copy-overlay">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
         <span>Copy<span class="hide-xs"> Overlay</span></span>
@@ -62,6 +66,67 @@
       </button>
       <div class="vu-wrap"><div class="vu-bar" id="vu-bar"></div></div>
       <span class="tel-val" id="tel-mic-val">Tắt</span>
+    </div>
+  </section>
+
+  <!-- Commentator 1-Screen All-in-One Cockpit (Live Video + Comments + 1-Tap Controls on 1 Screen) -->
+  <section id="blv-cockpit" class="blv-cockpit" hidden aria-label="Bàn điều khiển Bình luận viên 1 màn hình">
+    <!-- Top: Live Preview + Floating Quick Status -->
+    <div class="blv-stage-wrap">
+      <div class="blv-top-float">
+        <span class="studio-badge"><span class="dot"></span>LIVE BLV</span>
+        <div class="blv-top-btns">
+          <button type="button" class="btn mini" id="blv-btn-ratio">9:16 TikTok</button>
+          <button type="button" class="btn mini" id="blv-btn-exit">Thoát BLV</button>
+        </div>
+      </div>
+      <div class="blv-preview-box" id="blv-preview-box">
+        <iframe id="blv-iframe" title="BLV Live Monitor" scrolling="no"></iframe>
+      </div>
+    </div>
+
+    <!-- Middle: Live Comments & 1-Tap Pin to Lower-Third -->
+    <div class="blv-chat-panel">
+      <div class="blv-chat-head">
+        <span class="blv-chat-title">Bình luận trực tiếp (Chạm để hiện lên sóng)</span>
+        <button type="button" class="btn ghost mini" id="blv-btn-add-cmt">+ Ghi chú / Câu hỏi</button>
+      </div>
+      <div class="blv-chat-list" id="blv-chat-list"></div>
+    </div>
+
+    <!-- Bottom: 1-Tap Commentator Control Deck (Zero Scroll) -->
+    <div class="blv-deck">
+      <div class="blv-score-row">
+        <div class="blv-team" id="blv-team-0">
+          <span class="blv-bar" id="blv-color-0" style="background:#0ea5e9"></span>
+          <button type="button" class="blv-sub" data-sub="0">−</button>
+          <div class="blv-tinfo">
+            <span class="blv-tname" id="blv-name-0">NGUYỄN AN / TRẦN BÌNH</span>
+            <strong class="blv-tscore" id="blv-score-0">0</strong>
+          </div>
+          <button type="button" class="blv-plus" data-add="0">+1</button>
+        </div>
+        <div class="blv-team" id="blv-team-1">
+          <span class="blv-bar" id="blv-color-1" style="background:#ef4444"></span>
+          <button type="button" class="blv-sub" data-sub="1">−</button>
+          <div class="blv-tinfo">
+            <span class="blv-tname" id="blv-name-1">LÊ CƯỜNG / PHẠM DŨNG</span>
+            <strong class="blv-tscore" id="blv-score-1">0</strong>
+          </div>
+          <button type="button" class="blv-plus" data-add="1">+1</button>
+        </div>
+      </div>
+
+      <div class="blv-fx-row">
+        <button type="button" class="blv-btn" id="blv-undo">Hoàn tác</button>
+        <button type="button" class="blv-btn" id="blv-swap">Đổi sân</button>
+        <button type="button" class="blv-btn amber" id="blv-replay">Replay 0.6x</button>
+        <button type="button" class="blv-btn" data-blv-scene="intro">Intro</button>
+        <button type="button" class="blv-btn" data-blv-scene="lineup">Đội hình</button>
+        <button type="button" class="blv-btn" data-blv-scene="lower_third">Chạy chữ</button>
+        <button type="button" class="blv-btn" data-blv-scene="live">Trực tiếp</button>
+        <button type="button" class="blv-btn" id="blv-toggle-sb">Ẩn điểm</button>
+      </div>
     </div>
   </section>
 

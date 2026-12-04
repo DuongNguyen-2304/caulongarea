@@ -18,6 +18,12 @@ class _StudioScreenState extends State<StudioScreen> {
   final BroadcastEngine _engine = BroadcastEngine();
   StreamTelemetry _telemetry = const StreamTelemetry();
   Timer? _clockTimer;
+  String? _pinnedCommentId;
+  final List<Map<String, String>> _liveComments = [
+    {'id': 'c1', 'user': '@minh_badminton', 'text': 'Pha đập cầu chéo sân cháy quá BLV ơi!'},
+    {'id': 'c2', 'user': '@clb_hanoi', 'text': 'Đội áo xanh đang dẫn set, cố lên anh em!'},
+    {'id': 'c3', 'user': '@lan_anh', 'text': 'Cặp đôi sân xa đánh hay quá!'},
+  ];
 
   @override
   void initState() {
@@ -117,7 +123,7 @@ class _StudioScreenState extends State<StudioScreen> {
             // Live Camera + HUD Preview Stage
             Expanded(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: Stack(
@@ -133,7 +139,9 @@ class _StudioScreenState extends State<StudioScreen> {
                 ),
               ),
             ),
-            // Thumb-friendly Bottom Operator Dock
+            // Live Comments Strip (1-tap pin to Lower-Third on screen)
+            _buildCommentStrip(),
+            // Thumb-friendly Bottom Operator Dock (All 1-tap controls on 1 screen)
             _buildOperatorDock(),
           ],
         ),
@@ -329,6 +337,75 @@ class _StudioScreenState extends State<StudioScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildCommentStrip() {
+    return Container(
+      height: 76,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: const BoxDecoration(
+        color: Color(0xFF0D1016),
+        border: Border(top: BorderSide(color: Colors.white10)),
+      ),
+      child: ListView.separated(
+        itemCount: _liveComments.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 4),
+        itemBuilder: (ctx, i) {
+          final c = _liveComments[i];
+          final pinned = _pinnedCommentId == c['id'];
+          return GestureDetector(
+            onTap: () {
+              setState(() {
+                if (pinned) {
+                  _pinnedCommentId = null;
+                  _state.setScene(BroadcastScene.live);
+                } else {
+                  _pinnedCommentId = c['id'];
+                  _state.lowerThirdTitle = 'KHÁN GIẢ ${c['user']!.toUpperCase()}';
+                  _state.lowerThirdSubtitle = c['text']!;
+                  _state.setScene(BroadcastScene.lowerThird);
+                }
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: pinned
+                    ? const Color(0xFFF59E0B).withOpacity(0.16)
+                    : const Color(0xFF181C24),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: pinned ? const Color(0xFFF59E0B) : Colors.white10,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${c['user']}: ${c['text']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, color: Colors.white),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    pinned ? 'ĐANG HIỆN' : 'GHIM',
+                    style: TextStyle(
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                      color: pinned
+                          ? const Color(0xFFFCD34D)
+                          : const Color(0xFF7C8798),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
