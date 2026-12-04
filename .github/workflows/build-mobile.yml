@@ -32,6 +32,7 @@ jobs:
         working-directory: mobile_app
         run: |
           flutter create --platforms=android --org com.caulongarea .
+          rm -f test/widget_test.dart
           mkdir -p android/app/src/main/kotlin/com/caulongarea/hud
           cp native_bridges/android/BroadcastPlugin.kt android/app/src/main/kotlin/com/caulongarea/hud/BroadcastPlugin.kt
 
@@ -94,14 +95,14 @@ jobs:
         working-directory: mobile_app
         run: |
           flutter create --platforms=ios --org com.caulongarea .
-          cp native_bridges/ios/BroadcastPlugin.swift ios/Runner/BroadcastPlugin.swift
+          rm -f test/widget_test.dart
 
           # Inject Camera & Microphone usage descriptions into Info.plist
           /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Sports HUD AI cần quyền Camera để quay và phát trực tiếp 1080p.'" ios/Runner/Info.plist || true
           /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Sports HUD AI cần quyền Micro để thu âm thanh trận đấu khi phát trực tiếp.'" ios/Runner/Info.plist || true
           /usr/libexec/PlistBuddy -c "Add :io.flutter.embedded_views_preview bool true" ios/Runner/Info.plist || true
 
-          # Register BroadcastPlugin in AppDelegate.swift
+          # Embed BroadcastPlugin directly into AppDelegate.swift so Xcode compiles it cleanly without editing pbxproj
           cat > ios/Runner/AppDelegate.swift << 'EOF'
           import Flutter
           import UIKit
@@ -120,6 +121,8 @@ jobs:
             }
           }
           EOF
+          echo "" >> ios/Runner/AppDelegate.swift
+          cat native_bridges/ios/BroadcastPlugin.swift >> ios/Runner/AppDelegate.swift
 
           flutter pub get
           flutter test
