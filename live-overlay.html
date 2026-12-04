@@ -244,6 +244,59 @@
 
   </div>
 
+  <!-- BLV On-Camera Controls (ONLY shown when ?camera=1; NEVER shown on clean viewer/OBS output) -->
+  <div id="cam-blv-hud" class="cam-blv-hud" hidden>
+    <div class="cam-blv-top">
+      <button type="button" id="cam-btn-toggle" class="cam-pill-btn">Ẩn nút BLV</button>
+      <button type="button" id="cam-btn-clean" class="cam-pill-btn accent">Copy link sạch cho khán giả</button>
+    </div>
+
+    <div id="cam-blv-dock" class="cam-blv-dock">
+      <!-- Live Comments (1-tap pin to Lower-Third) -->
+      <div class="cam-chat-bar">
+        <div class="cam-chat-head">
+          <span>Bình luận (Chạm để ghim lên sóng)</span>
+          <button type="button" id="cam-btn-add-cmt" class="cam-mini-btn">+ Câu hỏi</button>
+        </div>
+        <div id="cam-chat-list" class="cam-chat-list"></div>
+      </div>
+
+      <!-- 1-Tap Score Row -->
+      <div class="cam-score-row">
+        <div class="cam-team">
+          <span id="cam-color-0" class="cam-tbar" style="background:#0ea5e9"></span>
+          <button type="button" class="cam-sub" data-sub="0">−</button>
+          <div class="cam-tinfo">
+            <span id="cam-name-0" class="cam-tname">ĐỘI A</span>
+            <strong id="cam-score-0" class="cam-tscore">0</strong>
+          </div>
+          <button type="button" class="cam-plus" data-add="0">+1</button>
+        </div>
+        <div class="cam-team">
+          <span id="cam-color-1" class="cam-tbar" style="background:#ef4444"></span>
+          <button type="button" class="cam-sub" data-sub="1">−</button>
+          <div class="cam-tinfo">
+            <span id="cam-name-1" class="cam-tname">ĐỘI B</span>
+            <strong id="cam-score-1" class="cam-tscore">0</strong>
+          </div>
+          <button type="button" class="cam-plus" data-add="1">+1</button>
+        </div>
+      </div>
+
+      <!-- 1-Tap Broadcast Graphics & Replay Row -->
+      <div class="cam-fx-row">
+        <button type="button" id="cam-btn-undo" class="cam-fx-btn">Hoàn tác</button>
+        <button type="button" id="cam-btn-swap" class="cam-fx-btn">Đổi sân</button>
+        <button type="button" id="cam-btn-replay" class="cam-fx-btn replay">Replay 0.6x</button>
+        <button type="button" id="cam-btn-intro" class="cam-fx-btn" data-scene="intro">Intro</button>
+        <button type="button" id="cam-btn-lineup" class="cam-fx-btn" data-scene="lineup">Đội hình</button>
+        <button type="button" id="cam-btn-lt" class="cam-fx-btn" data-scene="lower_third">Chạy chữ</button>
+        <button type="button" id="cam-btn-live" class="cam-fx-btn live" data-scene="live">Trực tiếp</button>
+        <button type="button" id="cam-btn-bug" class="cam-fx-btn">Ẩn điểm</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="js/live-overlay.js"></script>
 </body>
 </html>

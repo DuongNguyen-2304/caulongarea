@@ -1,8 +1,12 @@
 import {
+  addPoint,
   createDefaultLiveState,
   detectPointStatus,
   formatElapsed,
   getDisplayName,
+  subtractPoint,
+  swapSides,
+  undoLastAction,
 } from './live-state.js';
 import { LiveSync } from './live-sync.js';
 
@@ -351,11 +355,154 @@ window.addEventListener('message', (ev) => {
 
 setInterval(updateClocks, 1000);
 
-new LiveSync({
+const sync = new LiveSync({
   role: 'overlay',
   roomId,
   onState: (incoming) => render(incoming),
 });
 
+// =========================================================
+// BLV ON-CAMERA CONTROLS (ONLY active when ?camera=1)
+// Clean viewer output (without ?camera=1) NEVER shows these buttons.
+// =========================================================
+const camComments = [
+  { user: 'clb_hanoi', text: 'Pha đập cầu cháy quá BLV ơi!' },
+  { user: 'badminton_vn', text: 'Cho xem lại pha cầu vừa rồi đi anh!' },
+  { user: 'nguyen_minh', text: 'Đội áo xanh đang đánh hay quá' },
+];
+
+function syncCamHudUi() {
+  if (!enableCamera) return;
+  const n0 = $('cam-name-0');
+  const n1 = $('cam-name-1');
+  if (n0) n0.textContent = getDisplayName(state.teams[0], state.mode);
+  if (n1) n1.textContent = getDisplayName(state.teams[1], state.mode);
+  if ($('cam-score-0')) $('cam-score-0').textContent = state.teams[0].score;
+  if ($('cam-score-1')) $('cam-score-1').textContent = state.teams[1].score;
+  if ($('cam-color-0')) $('cam-color-0').style.background = state.teams[0].color || '#0ea5e9';
+  if ($('cam-color-1')) $('cam-color-1').style.background = state.teams[1].color || '#ef4444';
+  const bugBtn = $('cam-btn-bug');
+  if (bugBtn) bugBtn.textContent = state.graphics?.scoreboardVisible ? 'Ẩn điểm' : 'Hiện điểm';
+}
+
+function commitCamState() {
+  state.updatedAt = Date.now();
+  render(state);
+  syncCamHudUi();
+  sync.publish(state);
+}
+
+function renderCamComments() {
+  const list = $('cam-chat-list');
+  if (!list) return;
+  list.innerHTML = '';
+  camComments.forEach((c) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cam-cmt-item';
+    btn.innerHTML = `<b>${c.user}:</b> ${c.text}`;
+    btn.addEventListener('click', () => {
+      state.graphics.lowerThird = { title: `@${c.user}`, subtitle: c.text };
+      state.graphics.scene = 'lower_third';
+      commitCamState();
+    });
+    list.appendChild(btn);
+  });
+}
+
+function initCamBlvHud() {
+  if (!enableCamera) return;
+  const hud = $('cam-blv-hud');
+  if (!hud) return;
+  hud.hidden = false;
+  document.body.classList.add('has-cam-blv');
+  renderCamComments();
+  syncCamHudUi();
+
+  const dock = $('cam-blv-dock');
+  $('cam-btn-toggle')?.addEventListener('click', () => {
+    const collapsed = !dock.hidden;
+    dock.hidden = collapsed;
+    $('cam-btn-toggle').textContent = collapsed ? 'Hiện nút BLV' : 'Ẩn nút BLV';
+  });
+
+  $('cam-btn-clean')?.addEventListener('click', async () => {
+    const cleanUrl = new URL(window.location.href);
+    cleanUrl.searchParams.delete('camera');
+    try {
+      await navigator.clipboard.writeText(cleanUrl.toString());
+      $('cam-btn-clean').textContent = 'Đã copy link sạch ✓';
+      setTimeout(() => { $('cam-btn-clean').textContent = 'Copy link sạch cho khán giả'; }, 2000);
+    } catch {
+      window.prompt('Link sạch cho khán giả / OBS (không hiện nút bấm):', cleanUrl.toString());
+    }
+  });
+
+  $('cam-btn-add-cmt')?.addEventListener('click', () => {
+    const text = window.prompt('Nhập bình luận / câu hỏi để hiện lên sóng:');
+    if (!text || !text.trim()) return;
+    camComments.unshift({ user: 'BLV', text: text.trim() });
+    renderCamComments();
+    state.graphics.lowerThird = { title: 'BÌNH LUẬN VIÊN', subtitle: text.trim() };
+    state.graphics.scene = 'lower_third';
+    commitCamState();
+  });
+
+  hud.querySelectorAll('[data-add]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state = addPoint(state, Number(btn.dataset.add));
+      commitCamState();
+    });
+  });
+
+  hud.querySelectorAll('[data-sub]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state = subtractPoint(state, Number(btn.dataset.sub));
+      commitCamState();
+    });
+  });
+
+  $('cam-btn-undo')?.addEventListener('click', () => {
+    state = undoLastAction(state);
+    commitCamState();
+  });
+
+  $('cam-btn-swap')?.addEventListener('click', () => {
+    state = swapSides(state);
+    commitCamState();
+  });
+
+  $('cam-btn-replay')?.addEventListener('click', () => {
+    state.graphics.replay = {
+      active: true,
+      speed: 0.6,
+      durationSec: 6,
+      label: 'PHA CẦU ĐÁNG CHÚ Ý',
+      ts: Date.now(),
+    };
+    commitCamState();
+  });
+
+  hud.querySelectorAll('[data-scene]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.graphics.scene = btn.dataset.scene;
+      commitCamState();
+    });
+  });
+
+  $('cam-btn-bug')?.addEventListener('click', () => {
+    state.graphics.scoreboardVisible = !state.graphics.scoreboardVisible;
+    commitCamState();
+  });
+}
+
+// Keep BLV HUD in sync when external state arrives
+const _origRender = render;
+render = function wrappedRender(s) {
+  _origRender(s);
+  syncCamHudUi();
+};
+
 render(state);
 initCleanCameraMode();
+initCamBlvHud();
