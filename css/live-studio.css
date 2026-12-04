@@ -28,6 +28,8 @@
 }
 
 html, body {
+  width: 100%;
+  max-width: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
@@ -35,7 +37,7 @@ html, body {
   font-variant-numeric: tabular-nums;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 body {
@@ -239,12 +241,17 @@ button, a, select, input {
    ========================================================= */
 .studio-grid {
   display: grid;
-  grid-template-columns: minmax(360px, 1.15fr) minmax(360px, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 16px;
   padding: 16px;
   max-width: 1440px;
   margin: 0 auto;
   align-items: start;
+}
+.preview-col,
+.control-col {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel {
@@ -252,6 +259,8 @@ button, a, select, input {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-head {
@@ -401,17 +410,19 @@ button, a, select, input {
   color: var(--text);
 }
 
-.tab-panel { display: none; }
+.tab-panel { display: none; min-width: 0; max-width: 100%; }
 .tab-panel.active { display: flex; flex-direction: column; gap: 12px; }
 
 /* Score Cards */
 .score-cards {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
 }
 .score-card {
   position: relative;
+  min-width: 0;
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -521,6 +532,9 @@ button, a, select, input {
   gap: 6px;
   max-height: 220px;
   overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 .hl-empty {
   font-size: 12px;
@@ -534,15 +548,18 @@ button, a, select, input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 12px;
+  gap: 8px;
+  padding: 9px 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  min-width: 0;
+  max-width: 100%;
 }
-.hl-meta { min-width: 0; }
+.hl-item .btn { flex-shrink: 0; }
+.hl-meta { flex: 1; min-width: 0; overflow: hidden; }
 .hl-title { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hl-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.hl-sub { font-size: 11px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hl-tag {
   display: inline-block;
   padding: 1px 6px;
@@ -695,7 +712,7 @@ input[type="color"] {
    ========================================================= */
 @media (max-width: 920px) {
   .studio-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: 12px;
     gap: 12px;
   }
@@ -714,6 +731,8 @@ input[type="color"] {
   .tab { font-size: 11px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .res-tag { display: none; }
   .seg-btn { padding: 0 8px; font-size: 11px; }
+  .panel { padding: 12px; }
+  .panel-head { flex-wrap: wrap; gap: 8px; }
 
   .score-cards { gap: 8px; }
   .score-card { padding: 12px; }
@@ -727,8 +746,8 @@ input[type="color"] {
   .btn-sub { height: 42px; }
   .sc-score { font-size: 46px; text-align: right; padding-right: 4px; }
 
-  .action-grid { grid-template-columns: repeat(2, 1fr); }
-  .scene-bus { grid-template-columns: repeat(3, 1fr); }
-  .team-editors { grid-template-columns: 1fr; }
-  .form-row { grid-template-columns: 1fr; }
+  .action-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scene-bus { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .team-editors { grid-template-columns: minmax(0, 1fr); }
+  .form-row { grid-template-columns: minmax(0, 1fr); }
 }
