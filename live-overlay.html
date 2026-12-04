@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/live-overlay.css?v=20261205c">
+  <link rel="stylesheet" href="css/live-overlay.css?v=20261205d">
 </head>
 <body class="layout-16-9 hud-bwf">
   <video id="camera-bg" class="camera-bg" autoplay playsinline muted hidden></video>
@@ -196,14 +196,24 @@
         </div>
         <div class="lineup-grid">
           <div class="lineup-box">
-            <div class="lineup-shirt" id="lu-color-0" style="background:#0ea5e9"></div>
-            <div class="lineup-side" id="lu-side-0">SÂN GẦN</div>
+            <div class="lineup-top-row">
+              <img id="lu-photo-0" class="lineup-photo" alt="Đội 1" hidden>
+              <div class="lineup-meta">
+                <div class="lineup-shirt" id="lu-color-0" style="background:#0ea5e9"></div>
+                <div class="lineup-side" id="lu-side-0">SÂN GẦN</div>
+              </div>
+            </div>
             <div class="lineup-players" id="lu-players-0"></div>
             <div class="lineup-club" id="lu-club-0">CLB HÀ NỘI</div>
           </div>
           <div class="lineup-box">
-            <div class="lineup-shirt" id="lu-color-1" style="background:#ef4444"></div>
-            <div class="lineup-side" id="lu-side-1">SÂN XA</div>
+            <div class="lineup-top-row">
+              <img id="lu-photo-1" class="lineup-photo" alt="Đội 2" hidden>
+              <div class="lineup-meta">
+                <div class="lineup-shirt" id="lu-color-1" style="background:#ef4444"></div>
+                <div class="lineup-side" id="lu-side-1">SÂN XA</div>
+              </div>
+            </div>
             <div class="lineup-players" id="lu-players-1"></div>
             <div class="lineup-club" id="lu-club-1">CLB TP.HCM</div>
           </div>
@@ -244,14 +254,34 @@
 
   </div>
 
-  <!-- BLV On-Camera Controls (ONLY shown when ?camera=1; NEVER shown on clean viewer/OBS output) -->
+  <!-- BLV On-Camera All-in-One Cockpit (ONLY shown when ?camera=1; NEVER shown on clean viewer/OBS output) -->
   <div id="cam-blv-hud" class="cam-blv-hud" hidden>
+    <!-- Top Compact Action Bar -->
     <div class="cam-blv-top">
-      <button type="button" id="cam-btn-toggle" class="cam-pill-btn">Ẩn nút BLV</button>
-      <button type="button" id="cam-btn-clean" class="cam-pill-btn accent">Copy link sạch cho khán giả</button>
+      <div class="cam-top-group">
+        <button type="button" id="cam-btn-setup" class="cam-pill-btn primary">⚙ Cài đặt</button>
+        <button type="button" id="cam-btn-flip" class="cam-pill-btn" title="Đổi camera trước/sau">⇄ Cam</button>
+      </div>
+      <div class="cam-top-group">
+        <button type="button" id="cam-btn-clean" class="cam-pill-btn accent">Link sạch</button>
+        <button type="button" id="cam-btn-toggle" class="cam-pill-btn">Ẩn nút</button>
+      </div>
     </div>
 
+    <!-- Bottom Interactive Area -->
     <div id="cam-blv-dock" class="cam-blv-dock">
+      <!-- Quick Camera Zoom Strip -->
+      <div class="cam-zoom-strip">
+        <span class="cam-zoom-lbl">Zoom <strong id="cam-zoom-val">1.0x</strong></span>
+        <div class="cam-zoom-presets">
+          <button type="button" class="cam-z-btn active" data-zoom="1">1x</button>
+          <button type="button" class="cam-z-btn" data-zoom="1.5">1.5x</button>
+          <button type="button" class="cam-z-btn" data-zoom="2">2x</button>
+          <button type="button" class="cam-z-btn" data-zoom="3">3x</button>
+        </div>
+        <input id="cam-zoom-slider" class="cam-zoom-slider" type="range" min="1" max="4" step="0.1" value="1" aria-label="Thu phóng camera">
+      </div>
+
       <!-- Live Comments (1-tap pin to Lower-Third) -->
       <div class="cam-chat-bar">
         <div class="cam-chat-head">
@@ -263,7 +293,7 @@
 
       <!-- 1-Tap Score Row -->
       <div class="cam-score-row">
-        <div class="cam-team">
+        <div class="cam-team" id="cam-team-0">
           <span id="cam-color-0" class="cam-tbar" style="background:#0ea5e9"></span>
           <button type="button" class="cam-sub" data-sub="0">−</button>
           <div class="cam-tinfo">
@@ -272,7 +302,7 @@
           </div>
           <button type="button" class="cam-plus" data-add="0">+1</button>
         </div>
-        <div class="cam-team">
+        <div class="cam-team" id="cam-team-1">
           <span id="cam-color-1" class="cam-tbar" style="background:#ef4444"></span>
           <button type="button" class="cam-sub" data-sub="1">−</button>
           <div class="cam-tinfo">
@@ -288,15 +318,109 @@
         <button type="button" id="cam-btn-undo" class="cam-fx-btn">Hoàn tác</button>
         <button type="button" id="cam-btn-swap" class="cam-fx-btn">Đổi sân</button>
         <button type="button" id="cam-btn-replay" class="cam-fx-btn replay">Replay 0.6x</button>
+        <button type="button" id="cam-btn-bug" class="cam-fx-btn">Ẩn điểm</button>
         <button type="button" id="cam-btn-intro" class="cam-fx-btn" data-scene="intro">Intro</button>
         <button type="button" id="cam-btn-lineup" class="cam-fx-btn" data-scene="lineup">Đội hình</button>
         <button type="button" id="cam-btn-lt" class="cam-fx-btn" data-scene="lower_third">Chạy chữ</button>
         <button type="button" id="cam-btn-live" class="cam-fx-btn live" data-scene="live">Trực tiếp</button>
-        <button type="button" id="cam-btn-bug" class="cam-fx-btn">Ẩn điểm</button>
+      </div>
+    </div>
+
+    <!-- Slide-up All-in-One Setup Sheet (Camera, Tournament, Players & Lineup Photos) -->
+    <div id="cam-setup-sheet" class="cam-setup-sheet" hidden>
+      <div class="cam-sheet-head">
+        <div class="cam-sheet-tabs">
+          <button type="button" class="cam-stab active" data-ctab="players">VĐV & Ảnh</button>
+          <button type="button" class="cam-stab" data-ctab="match">Giải đấu</button>
+          <button type="button" class="cam-stab" data-ctab="camera">Góc quay</button>
+        </div>
+        <button type="button" id="cam-btn-close-setup" class="cam-close-btn">Xong</button>
+      </div>
+
+      <div class="cam-sheet-body">
+        <!-- Tab: Players & Lineup Photos -->
+        <div class="cam-tab-pane active" id="ctab-players">
+          <div class="cam-form-group">
+            <div class="cam-fg-title">Đội 1 (<span id="cam-ed-side-0">Sân Gần</span>)</div>
+            <div class="cam-fg-grid">
+              <input id="cam-inp-t0-p1" type="text" placeholder="Tên VĐV 1">
+              <input id="cam-inp-t0-p2" type="text" placeholder="Tên VĐV 2 (Đôi)">
+              <input id="cam-inp-t0-club" type="text" placeholder="CLB / Đơn vị">
+              <div class="cam-color-pick">
+                <span>Màu áo</span>
+                <input id="cam-inp-t0-color" type="color" value="#0ea5e9">
+              </div>
+            </div>
+            <div class="cam-photo-row">
+              <img id="cam-prev-photo-0" class="cam-photo-thumb" alt="Ảnh Đội 1" hidden>
+              <label class="cam-upload-btn">
+                Tải ảnh đội hình Đội 1
+                <input id="cam-inp-photo-0" type="file" accept="image/*" hidden>
+              </label>
+              <button type="button" id="cam-clr-photo-0" class="cam-mini-btn" hidden>Xóa</button>
+            </div>
+          </div>
+
+          <div class="cam-form-group">
+            <div class="cam-fg-title">Đội 2 (<span id="cam-ed-side-1">Sân Xa</span>)</div>
+            <div class="cam-fg-grid">
+              <input id="cam-inp-t1-p1" type="text" placeholder="Tên VĐV 1">
+              <input id="cam-inp-t1-p2" type="text" placeholder="Tên VĐV 2 (Đôi)">
+              <input id="cam-inp-t1-club" type="text" placeholder="CLB / Đơn vị">
+              <div class="cam-color-pick">
+                <span>Màu áo</span>
+                <input id="cam-inp-t1-color" type="color" value="#ef4444">
+              </div>
+            </div>
+            <div class="cam-photo-row">
+              <img id="cam-prev-photo-1" class="cam-photo-thumb" alt="Ảnh Đội 2" hidden>
+              <label class="cam-upload-btn">
+                Tải ảnh đội hình Đội 2
+                <input id="cam-inp-photo-1" type="file" accept="image/*" hidden>
+              </label>
+              <button type="button" id="cam-clr-photo-1" class="cam-mini-btn" hidden>Xóa</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Tournament & Match Info -->
+        <div class="cam-tab-pane" id="ctab-match">
+          <div class="cam-form-group">
+            <div class="cam-fg-title">Thông tin giải đấu & trận đấu</div>
+            <div class="cam-fg-col">
+              <input id="cam-inp-tourney" type="text" placeholder="Tên giải đấu">
+              <input id="cam-inp-stage" type="text" placeholder="Vòng đấu (VD: CHUNG KẾT ĐÔI NAM)">
+              <div class="cam-fg-grid">
+                <input id="cam-inp-court" type="text" placeholder="Sân số 1">
+                <select id="cam-inp-mode">
+                  <option value="doubles">Đánh Đôi (2v2)</option>
+                  <option value="singles">Đánh Đơn (1v1)</option>
+                </select>
+              </div>
+              <input id="cam-inp-lt-title" type="text" placeholder="Tiêu đề chạy chữ (Lower-Third)">
+              <input id="cam-inp-lt-sub" type="text" placeholder="Phụ đề chạy chữ">
+              <button type="button" id="cam-btn-reset" class="cam-danger-btn">Đặt lại tỷ số trận mới</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab: Camera & Layout -->
+        <div class="cam-tab-pane" id="ctab-camera">
+          <div class="cam-form-group">
+            <div class="cam-fg-title">Khung hình & Bảng điểm</div>
+            <div class="cam-fg-grid">
+              <button type="button" class="cam-choice-btn" data-cam-layout="9:16">9:16 TikTok</button>
+              <button type="button" class="cam-choice-btn" data-cam-layout="16:9">16:9 Ngang</button>
+              <button type="button" class="cam-choice-btn" data-cam-hud="tiktok_bar">Thanh ngang gọn</button>
+              <button type="button" class="cam-choice-btn" data-cam-hud="bwf">BWF 2 dòng</button>
+            </div>
+            <div class="cam-room-info">Mã phòng đồng bộ: <strong id="cam-room-id">------</strong></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <script type="module" src="js/live-overlay.js?v=20261205c"></script>
+  <script type="module" src="js/live-overlay.js?v=20261205d"></script>
 </body>
 </html>

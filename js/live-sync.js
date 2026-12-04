@@ -42,7 +42,7 @@ export class LiveSync {
         this.bc.onmessage = (ev) => {
           if (ev.data?.type === 'state' && ev.data.payload) {
             this._receiveState(ev.data.payload);
-          } else if (ev.data?.type === 'request_state' && this.role === 'controller' && this.lastState) {
+          } else if (ev.data?.type === 'request_state' && this.lastState) {
             this.bc.postMessage({ type: 'state', payload: this.lastState });
           }
         };
@@ -51,21 +51,19 @@ export class LiveSync {
 
     window.addEventListener('storage', this._onStorageEvent);
 
-    // Load cached state immediately if available
+    // Load cached state immediately if available (for BOTH overlay and controller/camera)
     try {
       const cached = localStorage.getItem(this._storageKey());
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed && parsed.roomId === this.roomId) {
           this.lastState = parsed;
-          if (this.role === 'overlay') {
-            this.onState(parsed);
-          }
+          this.onState(parsed);
         }
       }
     } catch (_) {}
 
-    if (this.role === 'overlay' && this.bc) {
+    if (this.bc) {
       this.bc.postMessage({ type: 'request_state' });
     }
     this._emitStatus('local', 'Đang kết nối P2P...');

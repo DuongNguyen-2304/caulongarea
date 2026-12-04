@@ -56,6 +56,7 @@ export function createDefaultLiveState(roomId = generateRoomId()) {
         players: ['Nguyễn An', 'Trần Bình'],
         club: 'CLB HÀ NỘI',
         shirtColor: '#0ea5e9',
+        photo: '',
         score: 0,
         sets: 0,
         courtSide: 'near', // 'near' | 'far'
@@ -67,6 +68,7 @@ export function createDefaultLiveState(roomId = generateRoomId()) {
         players: ['Lê Cường', 'Phạm Dũng'],
         club: 'CLB TP.HCM',
         shirtColor: '#ef4444',
+        photo: '',
         score: 0,
         sets: 0,
         courtSide: 'far',

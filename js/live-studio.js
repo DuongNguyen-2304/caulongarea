@@ -34,7 +34,7 @@ const sync = new LiveSync({
   roomId,
   onState: (incoming) => {
     state = incoming;
-    renderAll();
+    renderController();
   },
   onStatus: (st) => updateSyncTelemetry(st),
 });
@@ -144,9 +144,19 @@ function renderController() {
     scaleBlvIframe();
   }
 
-  // Doubles-only fields
+  // Doubles-only fields & team lineup photo previews
   document.querySelectorAll('.doubles-only').forEach((el) => {
     el.style.display = state.mode === 'singles' ? 'none' : 'flex';
+  });
+  [0, 1].forEach((idx) => {
+    const photo = state.teams[idx]?.photo || '';
+    const img = $(`prev-t${idx}-photo`);
+    const clr = $(`btn-clear-photo-${idx}`);
+    if (img) {
+      img.hidden = !photo;
+      if (photo) img.src = photo;
+    }
+    if (clr) clr.hidden = !photo;
   });
 
   // Render Highlights & Replay list
@@ -490,6 +500,8 @@ function bindEvents() {
   const bindTeamInput = (id, teamIdx, fn) => {
     $(id).addEventListener('input', (e) => {
       fn(state.teams[teamIdx], e.target.value);
+      const t = state.teams[teamIdx];
+      t.name = getDisplayName(t, state.mode);
       commit(state);
     });
   };
@@ -502,6 +514,62 @@ function bindEvents() {
   bindTeamInput('inp-t1-p2', 1, (t, v) => { t.players[1] = v; });
   bindTeamInput('inp-t1-club', 1, (t, v) => { t.club = v; });
   bindTeamInput('inp-t1-color', 1, (t, v) => { t.shirtColor = v; });
+
+  // Lineup photo upload (auto-compressed to 240px JPEG for instant sync)
+  const compressPhoto = (file) => new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 240;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', 0.78));
+      };
+      img.onerror = () => resolve('');
+      img.src = reader.result;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+
+  [0, 1].forEach((idx) => {
+    const inp = $(`inp-t${idx}-photo`);
+    const clr = $(`btn-clear-photo-${idx}`);
+    inp?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dataUrl = await compressPhoto(file);
+      if (dataUrl) {
+        state.teams[idx].photo = dataUrl;
+        commit(state);
+        showToast(`Đã cập nhật ảnh đội hình Đội ${idx + 1}`);
+      }
+      inp.value = '';
+    });
+    clr?.addEventListener('click', () => {
+      state.teams[idx].photo = '';
+      commit(state);
+    });
+  });
+
+  // Disable iOS Safari double-tap zoom globally on buttons/controls
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (ev) => {
+    const tag = ev.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const now = Date.now();
+    if (now - lastTouchEnd <= 320) {
+      ev.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener('gesturestart', (ev) => ev.preventDefault(), { passive: false });
 
   // Tournament & Lower-Third inputs
   const bindInput = (id, fn) => {

@@ -4,6 +4,7 @@ import {
   detectPointStatus,
   formatElapsed,
   getDisplayName,
+  resetMatch,
   subtractPoint,
   swapCourtSides,
   undoPoint,
@@ -14,7 +15,7 @@ const params = new URLSearchParams(window.location.search);
 let savedRoom = '';
 try { savedRoom = localStorage.getItem('shud_last_room') || ''; } catch (_) {}
 const roomId = (params.get('room') || savedRoom || 'DEMO01').toUpperCase();
-const forcedLayout = params.get('layout'); // optional '16:9' | '9:16'
+let forcedLayout = params.get('layout'); // optional '16:9' | '9:16'
 const enableCamera = params.get('camera') === '1';
 const isPreview = params.get('preview') === '1';
 
@@ -36,11 +37,41 @@ let lastReplayTs = 0;
 let fxTimer = null;
 let replayTimer = null;
 
-// Ring buffer for real on-device slow-motion replay when ?camera=1 is enabled
+// Ring buffer + Camera Zoom/Facing state when ?camera=1 is enabled
 let mediaStream = null;
 let mediaRecorder = null;
 let ringChunks = []; // { blob, ts }
 const RING_MAX_MS = 14000;
+let currentFacingMode = 'environment';
+let currentZoom = 1.0;
+
+async function applyCameraZoom(z) {
+  currentZoom = Math.max(1, Math.min(4, Number(z) || 1));
+  if ($('cam-zoom-val')) $('cam-zoom-val').textContent = `${currentZoom.toFixed(1)}x`;
+  if ($('cam-zoom-slider')) $('cam-zoom-slider').value = String(currentZoom);
+  document.querySelectorAll('.cam-z-btn').forEach((b) => {
+    b.classList.toggle('active', Math.abs(Number(b.dataset.zoom) - currentZoom) < 0.06);
+  });
+
+  const videoEl = $('camera-bg');
+  let appliedNative = false;
+  try {
+    const track = mediaStream?.getVideoTracks?.()[0];
+    const caps = track?.getCapabilities?.();
+    if (track && caps && typeof caps.zoom === 'object') {
+      const clamped = Math.max(caps.zoom.min || 1, Math.min(caps.zoom.max || 4, currentZoom));
+      await track.applyConstraints({ advanced: [{ zoom: clamped }] });
+      appliedNative = true;
+    }
+  } catch (_) {}
+
+  // Smooth digital zoom fallback (always works on iOS Safari)
+  if (videoEl) {
+    const scaleX = currentFacingMode === 'user' ? -1 : 1;
+    const zScale = appliedNative ? 1 : currentZoom;
+    videoEl.style.transform = `scale(${scaleX * zScale}, ${zScale})`;
+  }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -203,6 +234,11 @@ function render(s) {
   $('lineup-stage').textContent = s.tournament?.stage || '';
   for (let i = 0; i < 2; i++) {
     const t = s.teams[i];
+    const photoEl = $(`lu-photo-${i}`);
+    if (photoEl) {
+      photoEl.hidden = !t.photo;
+      if (t.photo) photoEl.src = t.photo;
+    }
     $(`lu-color-${i}`).style.background = t.shirtColor || '#0ea5e9';
     $(`lu-side-${i}`).textContent = t.courtSide === 'near' ? 'SÂN GẦN' : 'SÂN XA';
     $(`lu-club-${i}`).textContent = t.club || '';
@@ -306,10 +342,14 @@ function stopReplayOverlay() {
 async function initCleanCameraMode() {
   if (!enableCamera || !navigator.mediaDevices?.getUserMedia) return;
   try {
+    if (mediaStream) {
+      mediaStream.getTracks().forEach((t) => t.stop());
+      mediaStream = null;
+    }
     const isPortrait = (forcedLayout || state.layout) === '9:16';
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: {
-        facingMode: { ideal: 'environment' },
+        facingMode: { ideal: currentFacingMode },
         width: { ideal: isPortrait ? 1080 : 1920 },
         height: { ideal: isPortrait ? 1920 : 1080 },
         frameRate: { ideal: 60, max: 60 },
@@ -319,6 +359,7 @@ async function initCleanCameraMode() {
     const videoEl = $('camera-bg');
     videoEl.srcObject = mediaStream;
     videoEl.hidden = false;
+    applyCameraZoom(currentZoom);
 
     if (typeof MediaRecorder !== 'undefined') {
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
@@ -385,8 +426,60 @@ function syncCamHudUi() {
   if ($('cam-score-1')) $('cam-score-1').textContent = state.teams[1].score;
   if ($('cam-color-0')) $('cam-color-0').style.background = state.teams[0].shirtColor || '#0ea5e9';
   if ($('cam-color-1')) $('cam-color-1').style.background = state.teams[1].shirtColor || '#ef4444';
+  $('cam-team-0')?.classList.toggle('is-serving', !!state.teams[0].serving);
+  $('cam-team-1')?.classList.toggle('is-serving', !!state.teams[1].serving);
+
   const bugBtn = $('cam-btn-bug');
   if (bugBtn) bugBtn.textContent = state.graphics?.scoreboardVisible ? 'Ẩn điểm' : 'Hiện điểm';
+
+  const activeScene = state.graphics?.activeScene || 'live';
+  document.querySelectorAll('#cam-blv-hud [data-scene]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.scene === activeScene);
+  });
+
+  // Sync Setup Sheet form values (only when not currently focused to avoid cursor jump)
+  const setVal = (id, val) => {
+    const el = $(id);
+    if (el && document.activeElement !== el) el.value = val ?? '';
+  };
+  setVal('cam-inp-t0-p1', state.teams[0].players?.[0] || '');
+  setVal('cam-inp-t0-p2', state.teams[0].players?.[1] || '');
+  setVal('cam-inp-t0-club', state.teams[0].club || '');
+  setVal('cam-inp-t0-color', state.teams[0].shirtColor || '#0ea5e9');
+  setVal('cam-inp-t1-p1', state.teams[1].players?.[0] || '');
+  setVal('cam-inp-t1-p2', state.teams[1].players?.[1] || '');
+  setVal('cam-inp-t1-club', state.teams[1].club || '');
+  setVal('cam-inp-t1-color', state.teams[1].shirtColor || '#ef4444');
+  setVal('cam-inp-tourney', state.tournament?.name || '');
+  setVal('cam-inp-stage', state.tournament?.stage || '');
+  setVal('cam-inp-court', state.tournament?.courtLabel || '');
+  setVal('cam-inp-mode', state.mode || 'doubles');
+  setVal('cam-inp-lt-title', state.graphics?.lowerThird?.title || '');
+  setVal('cam-inp-lt-sub', state.graphics?.lowerThird?.subtitle || '');
+
+  if ($('cam-ed-side-0')) $('cam-ed-side-0').textContent = state.teams[0].courtSide === 'near' ? 'Sân Gần' : 'Sân Xa';
+  if ($('cam-ed-side-1')) $('cam-ed-side-1').textContent = state.teams[1].courtSide === 'near' ? 'Sân Gần' : 'Sân Xa';
+  if ($('cam-room-id')) $('cam-room-id').textContent = roomId;
+
+  [0, 1].forEach((idx) => {
+    const photo = state.teams[idx]?.photo || '';
+    const img = $(`cam-prev-photo-${idx}`);
+    const clr = $(`cam-clr-photo-${idx}`);
+    if (img) {
+      img.hidden = !photo;
+      if (photo) img.src = photo;
+    }
+    if (clr) clr.hidden = !photo;
+  });
+
+  const curLayout = state.layout || '9:16';
+  const curHud = state.graphics?.hudStyle || 'auto';
+  document.querySelectorAll('[data-cam-layout]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.camLayout === curLayout);
+  });
+  document.querySelectorAll('[data-cam-hud]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.camHud === curHud);
+  });
 }
 
 function commitCamState() {
@@ -498,6 +591,136 @@ function initCamBlvHud() {
     state.graphics.scoreboardVisible = !state.graphics.scoreboardVisible;
     commitCamState();
   });
+
+  // Camera Zoom presets + slider + flip front/back
+  hud.querySelectorAll('.cam-z-btn').forEach((btn) => {
+    btn.addEventListener('click', () => applyCameraZoom(Number(btn.dataset.zoom)));
+  });
+  $('cam-zoom-slider')?.addEventListener('input', (e) => applyCameraZoom(Number(e.target.value)));
+  $('cam-btn-flip')?.addEventListener('click', () => {
+    currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+    initCleanCameraMode();
+  });
+
+  // Setup Sheet open / close / tabs
+  const sheet = $('cam-setup-sheet');
+  $('cam-btn-setup')?.addEventListener('click', () => {
+    sheet.hidden = !sheet.hidden;
+    syncCamHudUi();
+  });
+  $('cam-btn-close-setup')?.addEventListener('click', () => {
+    sheet.hidden = true;
+  });
+  hud.querySelectorAll('.cam-stab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      hud.querySelectorAll('.cam-stab').forEach((t) => t.classList.remove('active'));
+      hud.querySelectorAll('.cam-tab-pane').forEach((p) => p.classList.remove('active'));
+      tab.classList.add('active');
+      $(`ctab-${tab.dataset.ctab}`)?.classList.add('active');
+    });
+  });
+
+  // Live Player / Tournament / Lower-Third inputs
+  const bindCamTeam = (id, idx, fn) => {
+    $(id)?.addEventListener('input', (e) => {
+      fn(state.teams[idx], e.target.value);
+      state.teams[idx].name = getDisplayName(state.teams[idx], state.mode);
+      commitCamState();
+    });
+  };
+  bindCamTeam('cam-inp-t0-p1', 0, (t, v) => { t.players[0] = v; });
+  bindCamTeam('cam-inp-t0-p2', 0, (t, v) => { t.players[1] = v; });
+  bindCamTeam('cam-inp-t0-club', 0, (t, v) => { t.club = v; });
+  bindCamTeam('cam-inp-t0-color', 0, (t, v) => { t.shirtColor = v; });
+  bindCamTeam('cam-inp-t1-p1', 1, (t, v) => { t.players[0] = v; });
+  bindCamTeam('cam-inp-t1-p2', 1, (t, v) => { t.players[1] = v; });
+  bindCamTeam('cam-inp-t1-club', 1, (t, v) => { t.club = v; });
+  bindCamTeam('cam-inp-t1-color', 1, (t, v) => { t.shirtColor = v; });
+
+  const compressCamPhoto = (file) => new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 240;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * scale));
+        c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        resolve(c.toDataURL('image/jpeg', 0.78));
+      };
+      img.onerror = () => resolve('');
+      img.src = reader.result;
+    };
+    reader.onerror = () => resolve('');
+    reader.readAsDataURL(file);
+  });
+
+  [0, 1].forEach((idx) => {
+    const inp = $(`cam-inp-photo-${idx}`);
+    const clr = $(`cam-clr-photo-${idx}`);
+    inp?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const dataUrl = await compressCamPhoto(file);
+      if (dataUrl) {
+        state.teams[idx].photo = dataUrl;
+        commitCamState();
+      }
+      inp.value = '';
+    });
+    clr?.addEventListener('click', () => {
+      state.teams[idx].photo = '';
+      commitCamState();
+    });
+  });
+
+  const bindCamField = (id, fn, evName = 'input') => {
+    $(id)?.addEventListener(evName, (e) => {
+      fn(e.target.value);
+      commitCamState();
+    });
+  };
+  bindCamField('cam-inp-tourney', (v) => { state.tournament.name = v; });
+  bindCamField('cam-inp-stage', (v) => { state.tournament.stage = v; });
+  bindCamField('cam-inp-court', (v) => { state.tournament.courtLabel = v; });
+  bindCamField('cam-inp-mode', (v) => { state.mode = v; }, 'change');
+  bindCamField('cam-inp-lt-title', (v) => { state.graphics.lowerThird.title = v; });
+  bindCamField('cam-inp-lt-sub', (v) => { state.graphics.lowerThird.subtitle = v; });
+
+  $('cam-btn-reset')?.addEventListener('click', () => {
+    if (!window.confirm('Đặt lại tỷ số về 0 - 0 cho trận mới?')) return;
+    state = resetMatch(state);
+    commitCamState();
+  });
+
+  hud.querySelectorAll('[data-cam-layout]').forEach((b) => {
+    b.addEventListener('click', () => {
+      forcedLayout = null;
+      state.layout = b.dataset.camLayout;
+      commitCamState();
+    });
+  });
+  hud.querySelectorAll('[data-cam-hud]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.graphics.hudStyle = b.dataset.camHud;
+      commitCamState();
+    });
+  });
+
+  // Disable iOS Safari double-tap zoom globally on BLV buttons
+  let lastTouchEnd = 0;
+  document.addEventListener('touchend', (ev) => {
+    const tag = ev.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    const now = Date.now();
+    if (now - lastTouchEnd <= 320) {
+      ev.preventDefault();
+    }
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener('gesturestart', (ev) => ev.preventDefault(), { passive: false });
 }
 
 render(state);

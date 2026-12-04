@@ -1016,3 +1016,28 @@ input[type="color"] {
   border-color: rgba(245, 158, 11, 0.42);
   color: #FCD34D;
 }
+
+/* Disable double-tap zoom on iOS Safari & photo upload preview */
+html, body, button, a, input, select, .blv-cockpit {
+  touch-action: manipulation;
+}
+button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.photo-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.photo-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+.photo-thumb[hidden] { display: none; }

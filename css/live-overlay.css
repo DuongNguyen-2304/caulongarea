@@ -806,7 +806,24 @@ body.is-preview::after {
   border-radius: 10px;
   padding: 16px;
 }
-.lineup-shirt { width: 36px; height: 4px; border-radius: 99px; margin-bottom: 10px; }
+.lineup-top-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.lineup-photo {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  flex-shrink: 0;
+  background: rgba(0, 0, 0, 0.3);
+}
+.lineup-photo[hidden] { display: none; }
+.lineup-meta { display: flex; flex-direction: column; gap: 6px; }
+.lineup-shirt { width: 36px; height: 4px; border-radius: 99px; }
 .lineup-side { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.08em; }
 .lineup-players {
   margin-top: 8px;
@@ -1206,3 +1223,266 @@ body.layout-9-16 .replay-bug {
   border-color: rgba(16, 185, 129, 0.5);
   color: #6EE7B7;
 }
+.cam-fx-btn.active {
+  background: #F8FAFC;
+  border-color: #F8FAFC;
+  color: #090B0E;
+}
+
+/* Disable double-tap zoom globally on iOS Safari */
+html, body, button, input, select, label, .cam-blv-hud {
+  touch-action: manipulation;
+}
+.cam-blv-hud button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.cam-top-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cam-pill-btn.primary {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #FDE68A;
+}
+
+.cam-zoom-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.cam-zoom-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #94A3B8;
+  white-space: nowrap;
+}
+.cam-zoom-lbl strong { color: #F8FAFC; }
+.cam-zoom-presets {
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.cam-z-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #CBD5E1;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cam-z-btn.active {
+  background: #F8FAFC;
+  color: #090B0E;
+  border-color: #F8FAFC;
+}
+.cam-zoom-slider {
+  flex: 1;
+  min-width: 50px;
+  accent-color: #38BDF8;
+}
+
+.cam-team.is-serving {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+/* Slide-up All-in-One Setup Sheet */
+.cam-setup-sheet {
+  position: fixed;
+  left: 10px;
+  right: 10px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-height: 76dvh;
+  z-index: 120;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: rgba(11, 14, 20, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  overflow: hidden;
+}
+.cam-setup-sheet[hidden] { display: none; }
+
+.cam-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.cam-sheet-tabs {
+  display: flex;
+  gap: 5px;
+}
+.cam-stab {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #CBD5E1;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cam-stab.active {
+  background: #F8FAFC;
+  color: #090B0E;
+  border-color: #F8FAFC;
+}
+.cam-close-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: none;
+  background: #10B981;
+  color: #052E16;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cam-sheet-body {
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cam-tab-pane { display: none; flex-direction: column; gap: 10px; }
+.cam-tab-pane.active { display: flex; }
+
+.cam-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.cam-fg-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #F8FAFC;
+  letter-spacing: 0.03em;
+}
+.cam-fg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.cam-fg-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cam-setup-sheet input[type="text"],
+.cam-setup-sheet select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.45);
+  color: #F8FAFC;
+  font-family: inherit;
+  font-size: 16px; /* >=16px prevents iOS Safari auto-zoom on input focus */
+  box-sizing: border-box;
+}
+.cam-color-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+  color: #CBD5E1;
+}
+.cam-color-pick input[type="color"] {
+  width: 28px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  padding: 0;
+}
+.cam-photo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cam-photo-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.cam-photo-thumb[hidden] { display: none; }
+.cam-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px dashed rgba(56, 189, 248, 0.6);
+  background: rgba(14, 165, 233, 0.12);
+  color: #7DD3FC;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cam-choice-btn {
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #E2E8F0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cam-choice-btn.active {
+  background: #F8FAFC;
+  color: #090B0E;
+  border-color: #F8FAFC;
+}
+.cam-danger-btn {
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.16);
+  color: #FCA5A5;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.cam-room-info {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #94A3B8;
+}
+.cam-room-info strong { color: #38BDF8; }

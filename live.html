@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/live-studio.css?v=20261205b">
+  <link rel="stylesheet" href="css/live-studio.css?v=20261205d">
 </head>
 <body>
   <!-- Compact 1-Row Pro Topbar -->
@@ -298,6 +298,13 @@
                   <input id="inp-t0-color" type="color" value="#0ea5e9">
                 </div>
               </label>
+              <label>Ảnh đội hình
+                <div class="photo-upload-row">
+                  <img id="prev-t0-photo" class="photo-thumb" alt="Ảnh Đội 1" hidden>
+                  <input id="inp-t0-photo" type="file" accept="image/*">
+                  <button type="button" class="btn ghost mini" id="btn-clear-photo-0" hidden>Xóa ảnh</button>
+                </div>
+              </label>
             </div>
           </div>
 
@@ -311,6 +318,13 @@
                 <div class="color-row">
                   <div class="swatches" id="swatches-1"></div>
                   <input id="inp-t1-color" type="color" value="#ef4444">
+                </div>
+              </label>
+              <label>Ảnh đội hình
+                <div class="photo-upload-row">
+                  <img id="prev-t1-photo" class="photo-thumb" alt="Ảnh Đội 2" hidden>
+                  <input id="inp-t1-photo" type="file" accept="image/*">
+                  <button type="button" class="btn ghost mini" id="btn-clear-photo-1" hidden>Xóa ảnh</button>
                 </div>
               </label>
             </div>
@@ -395,6 +409,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="js/live-studio.js?v=20261205c"></script>
+  <script type="module" src="js/live-studio.js?v=20261205d"></script></script>
 </body>
 </html>
