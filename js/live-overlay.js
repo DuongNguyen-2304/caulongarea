@@ -338,8 +338,9 @@ async function initCleanCameraMode() {
   }
 }
 
-// Listen for preview-only safe-zone toggle from Live Studio parent frame
+// Listen for preview-only safe-zone toggle from Live Studio parent frame (strict same-origin)
 window.addEventListener('message', (ev) => {
+  if (ev.origin !== window.location.origin) return;
   if (ev.data && ev.data.type === 'TOGGLE_SAFE_ZONE' && isPreview) {
     showSafeZoneGuide = !!ev.data.enabled;
     const layout = forcedLayout || state.layout || '16:9';
