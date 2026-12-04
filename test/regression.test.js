@@ -8,6 +8,14 @@ import assert from 'node:assert/strict';
 import { Court, orderCorners, courtLines, applyH, SPORT_CONFIGS } from '../js/court.js';
 import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator } from '../js/players.js';
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
+import {
+  createDefaultLiveState,
+  addPoint,
+  undoPoint,
+  swapCourtSides,
+  detectPointStatus,
+  addHighlight,
+} from '../js/live-state.js';
 
 let passed = 0;
 let failed = 0;
@@ -410,6 +418,55 @@ async function runAll() {
 
     const inPlayNull = court.inPlay(null);
     assert.strictEqual(inPlayNull, false, 'inPlay(null) must safely return false');
+  });
+
+  // --------------------------------------------------------------------------
+  console.log('\nSUITE 6: Live Broadcast Studio (Scoring, BWF Rules, Highlights)');
+  // --------------------------------------------------------------------------
+
+  test('LiveState: BWF 21-point scoring, Set Point, auto set win & court side swap', () => {
+    let s = createDefaultLiveState('TEST01');
+    for (let i = 0; i < 20; i++) s = addPoint(s, 0);
+    assert.strictEqual(s.teams[0].score, 20);
+    assert.strictEqual(detectPointStatus(s)?.type, 'set_point', '20-0 must be Set Point');
+    assert.ok(s.highlights.length > 0, 'Scoring points must auto-log highlight candidates');
+
+    const prevSide0 = s.teams[0].courtSide;
+    s = addPoint(s, 0); // 21-0 -> wins Set 1
+    assert.strictEqual(s.teams[0].sets, 1, 'Team A should win set 1');
+    assert.strictEqual(s.setHistory.length, 1);
+    assert.deepStrictEqual(s.setHistory[0], [21, 0]);
+    assert.strictEqual(s.teams[0].score, 0, 'Next set resets score to 0');
+    assert.notStrictEqual(s.teams[0].courtSide, prevSide0, 'Winning a set auto-swaps court sides');
+  });
+
+  test('LiveState: Deuce 29-29 cap at 30 & Match Point detection', () => {
+    let s = createDefaultLiveState('TEST02');
+    s.teams[0].sets = 1; // 1 set won in BO3
+    s.teams[0].score = 29;
+    s.teams[1].score = 29;
+    assert.strictEqual(detectPointStatus(s)?.type, 'match_point', '29-29 with 1 set must be Match Point');
+    s = addPoint(s, 0); // 30-29 -> wins match
+    assert.strictEqual(s.teams[0].sets, 2);
+    assert.strictEqual(s.graphics.fx.type, 'match_won');
+  });
+
+  test('LiveState: Undo point, swapCourtSides & manual/audio highlights', () => {
+    let s = createDefaultLiveState('TEST03');
+    s = addPoint(s, 0);
+    s = addPoint(s, 1);
+    assert.strictEqual(s.teams[0].score, 1);
+    assert.strictEqual(s.teams[1].score, 1);
+    s = undoPoint(s);
+    assert.strictEqual(s.teams[1].score, 0, 'Undo must revert last score');
+
+    const before = s.teams[0].courtSide;
+    s = swapCourtSides(s);
+    assert.notStrictEqual(s.teams[0].courtSide, before);
+
+    s = addHighlight(s, { reason: 'audio', label: 'Smash cực mạnh' });
+    assert.strictEqual(s.highlights[0].reason, 'audio');
+    assert.strictEqual(s.highlights[0].label, 'Smash cực mạnh');
   });
 
   // --------------------------------------------------------------------------

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Sports HUD AI — Broadcast Overlay</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800;900&family=Bebas+Neue&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/live-overlay.css">
+</head>
+<body class="layout-16-9">
+  <!-- Optional live camera feed for TikTok Screen Broadcast / Clean Fullscreen Mode (?camera=1) -->
+  <video id="camera-bg" class="camera-bg" autoplay playsinline muted hidden></video>
+
+  <!-- Optional real slow-motion Replay video player (when ?camera=1 ring buffer is active) -->
+  <video id="replay-video" class="replay-video" playsinline muted hidden></video>
+
+  <!-- Safe Broadcast Stage -->
+  <div id="broadcast-stage" class="stage">
+
+    <!-- 1. Top-Right LIVE & Clock Pill -->
+    <div id="live-pill" class="live-pill">
+      <span class="live-dot"></span>
+      <span class="live-tag">LIVE</span>
+      <span class="live-sep">·</span>
+      <span id="live-stage-text" class="live-stage">CHUNG KẾT</span>
+      <span class="live-sep">·</span>
+      <span id="live-clock" class="live-clock">00:00</span>
+    </div>
+
+    <!-- 2. Pro Broadcast Scoreboard Bug -->
+    <div id="scorebug" class="scorebug">
+      <div class="sb-header">
+        <span id="sb-tournament" class="sb-tournament">GIẢI CẦU LÔNG MỞ RỘNG 2026</span>
+        <span id="sb-court" class="sb-court">SÂN SỐ 1</span>
+      </div>
+      <div class="sb-body">
+        <!-- Team A Row -->
+        <div id="sb-row-0" class="sb-row">
+          <div id="sb-color-0" class="sb-color" style="background:#0ea5e9"></div>
+          <div class="sb-info">
+            <div class="sb-name-line">
+              <span id="sb-name-0" class="sb-name">NGUYỄN AN / TRẦN BÌNH</span>
+              <span id="sb-serve-0" class="sb-serve" title="Đang giao cầu">🏸</span>
+            </div>
+            <div class="sb-meta">
+              <span id="sb-side-0" class="sb-side">SÂN GẦN</span>
+              <span id="sb-club-0" class="sb-club">CLB HÀ NỘI</span>
+            </div>
+          </div>
+          <div id="sb-sets-0" class="sb-sets">0</div>
+          <div id="sb-score-0" class="sb-score">0</div>
+        </div>
+
+        <!-- Team B Row -->
+        <div id="sb-row-1" class="sb-row">
+          <div id="sb-color-1" class="sb-color" style="background:#ef4444"></div>
+          <div class="sb-info">
+            <div class="sb-name-line">
+              <span id="sb-name-1" class="sb-name">LÊ CƯỜNG / PHẠM DŨNG</span>
+              <span id="sb-serve-1" class="sb-serve" hidden title="Đang giao cầu">🏸</span>
+            </div>
+            <div class="sb-meta">
+              <span id="sb-side-1" class="sb-side">SÂN XA</span>
+              <span id="sb-club-1" class="sb-club">CLB TP.HCM</span>
+            </div>
+          </div>
+          <div id="sb-sets-1" class="sb-sets">0</div>
+          <div id="sb-score-1" class="sb-score">0</div>
+        </div>
+      </div>
+
+      <!-- Set History & Point Status Footer -->
+      <div id="sb-footer" class="sb-footer" hidden>
+        <span id="sb-set-history" class="sb-history"></span>
+        <span id="sb-status-pill" class="sb-status-pill" hidden>MATCH POINT</span>
+      </div>
+    </div>
+
+    <!-- 3. Tournament Intro Slate (Full Broadcast Card) -->
+    <div id="scene-intro" class="scene-modal" hidden>
+      <div class="intro-card">
+        <div class="intro-kicker" id="intro-stage">CHUNG KẾT ĐÔI NAM</div>
+        <h1 class="intro-title" id="intro-tournament">GIẢI CẦU LÔNG MỞ RỘNG 2026</h1>
+        <div class="intro-vs">
+          <div class="intro-team">
+            <div class="intro-bar" id="intro-color-0" style="background:#0ea5e9"></div>
+            <div class="intro-team-name" id="intro-name-0">NGUYỄN AN / TRẦN BÌNH</div>
+            <div class="intro-team-club" id="intro-club-0">CLB HÀ NỘI · SÂN GẦN</div>
+          </div>
+          <div class="intro-vs-badge">VS</div>
+          <div class="intro-team">
+            <div class="intro-bar" id="intro-color-1" style="background:#ef4444"></div>
+            <div class="intro-team-name" id="intro-name-1">LÊ CƯỜNG / PHẠM DŨNG</div>
+            <div class="intro-team-club" id="intro-club-1">CLB TP.HCM · SÂN XA</div>
+          </div>
+        </div>
+        <div class="intro-footer">
+          <span id="intro-court">SÂN SỐ 1</span>
+          <span>·</span>
+          <span id="intro-sponsor">SPORTS HUD AI LIVE</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Lineup / Đội hình ra sân -->
+    <div id="scene-lineup" class="scene-modal" hidden>
+      <div class="lineup-card">
+        <div class="lineup-header">
+          <span class="lineup-tag">ĐỘI HÌNH RA SÂN</span>
+          <span id="lineup-stage" class="lineup-stage">CHUNG KẾT ĐÔI NAM</span>
+        </div>
+        <div class="lineup-grid">
+          <div class="lineup-box">
+            <div class="lineup-shirt" id="lu-color-0" style="background:#0ea5e9"></div>
+            <div class="lineup-side" id="lu-side-0">SÂN GẦN</div>
+            <div class="lineup-players" id="lu-players-0"></div>
+            <div class="lineup-club" id="lu-club-0">CLB HÀ NỘI</div>
+          </div>
+          <div class="lineup-box">
+            <div class="lineup-shirt" id="lu-color-1" style="background:#ef4444"></div>
+            <div class="lineup-side" id="lu-side-1">SÂN XA</div>
+            <div class="lineup-players" id="lu-players-1"></div>
+            <div class="lineup-club" id="lu-club-1">CLB TP.HCM</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Lower-Third Broadcast Banner -->
+    <div id="scene-lower-third" class="lower-third" hidden>
+      <div class="lt-accent"></div>
+      <div class="lt-content">
+        <div id="lt-title" class="lt-title">PHA ĐẬP CẦU CHÁY SÂN</div>
+        <div id="lt-subtitle" class="lt-subtitle">Tốc độ cao · Phát trực tiếp 1080p</div>
+      </div>
+    </div>
+
+    <!-- 6. Instant Replay Stinger & Bug -->
+    <div id="replay-stinger" class="replay-stinger" hidden>
+      <div class="stinger-stripe"></div>
+      <div class="stinger-text">REPLAY</div>
+    </div>
+
+    <div id="replay-bug" class="replay-bug" hidden>
+      <span class="replay-dot"></span>
+      <span class="replay-title">REPLAY</span>
+      <span id="replay-speed" class="replay-speed">0.6x</span>
+      <span id="replay-label" class="replay-label">PHA CẦU ĐÁNG CHÚ Ý</span>
+    </div>
+
+    <!-- 7. FX Celebration Toast (Match Point / Set Won / Match Won) -->
+    <div id="fx-banner" class="fx-banner" hidden>
+      <div id="fx-accent" class="fx-accent"></div>
+      <div class="fx-body">
+        <div id="fx-label" class="fx-label">MATCH POINT</div>
+        <div id="fx-team" class="fx-team">NGUYỄN AN / TRẦN BÌNH</div>
+      </div>
+    </div>
+
+  </div>
+
+  <script type="module" src="js/live-overlay.js"></script>
+</body>
+</html>
