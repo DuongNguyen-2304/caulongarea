@@ -149,13 +149,13 @@ body.is-preview::after {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 30px;
+  height: 34px;
   padding: 0 12px;
   background: rgba(255, 255, 255, 0.04);
   border-bottom: 1px solid var(--border-subtle);
   font-size: 10.5px;
   font-weight: 700;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 .sb-tournament {
@@ -163,18 +163,21 @@ body.is-preview::after {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.5;
+  padding: 2px 0;
 }
 .sb-court {
   color: var(--muted);
   flex-shrink: 0;
   white-space: nowrap;
+  line-height: 1.5;
 }
 
 .sb-row {
   display: grid;
   grid-template-columns: 5px minmax(0, 1fr) 44px 62px;
   align-items: stretch;
-  height: 52px;
+  min-height: 58px;
   border-bottom: 1px solid var(--border-subtle);
   transition: background 0.2s ease;
 }
@@ -191,8 +194,8 @@ body.is-preview::after {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 0 12px;
+  gap: 2px;
+  padding: 6px 12px;
   min-width: 0;
 }
 .sb-name-line {
@@ -209,7 +212,8 @@ body.is-preview::after {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.2;
+  line-height: 1.5;
+  padding: 2px 0 1px;
 }
 .sb-serve {
   display: inline-flex;
@@ -230,12 +234,13 @@ body.is-preview::after {
 .sb-side {
   display: inline-flex;
   align-items: center;
-  height: 16px;
-  padding: 0 5px;
+  height: 19px;
+  padding: 0 6px;
   border-radius: 3px;
   font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -248,6 +253,8 @@ body.is-preview::after {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 1.45;
+  padding: 1px 0;
 }
 
 .sb-sets {
@@ -575,9 +582,9 @@ body.layout-9-16 .scorebug {
 }
 body.layout-9-16 .sb-row {
   grid-template-columns: 5px minmax(0, 1fr) 40px 56px;
-  height: 48px;
+  min-height: 54px;
 }
-body.layout-9-16 .sb-name { font-size: 13.5px; }
+body.layout-9-16 .sb-name { font-size: 13.5px; line-height: 1.5; }
 body.layout-9-16 .sb-score { font-size: 30px; }
 body.layout-9-16 .intro-vs { grid-template-columns: 1fr; }
 body.layout-9-16 .intro-vs-badge { margin: 0 auto; }
