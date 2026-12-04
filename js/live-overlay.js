@@ -5,13 +5,15 @@ import {
   formatElapsed,
   getDisplayName,
   subtractPoint,
-  swapSides,
-  undoLastAction,
+  swapCourtSides,
+  undoPoint,
 } from './live-state.js';
 import { LiveSync } from './live-sync.js';
 
 const params = new URLSearchParams(window.location.search);
-const roomId = (params.get('room') || 'DEMO01').toUpperCase();
+let savedRoom = '';
+try { savedRoom = localStorage.getItem('shud_last_room') || ''; } catch (_) {}
+const roomId = (params.get('room') || savedRoom || 'DEMO01').toUpperCase();
 const forcedLayout = params.get('layout'); // optional '16:9' | '9:16'
 const enableCamera = params.get('camera') === '1';
 const isPreview = params.get('preview') === '1';
@@ -232,6 +234,8 @@ function render(s) {
   } else if (rep && !rep.active) {
     stopReplayOverlay();
   }
+
+  syncCamHudUi();
 }
 
 function showFxBanner(fx, s) {
@@ -356,7 +360,7 @@ window.addEventListener('message', (ev) => {
 setInterval(updateClocks, 1000);
 
 const sync = new LiveSync({
-  role: 'overlay',
+  role: enableCamera ? 'controller' : 'overlay',
   roomId,
   onState: (incoming) => render(incoming),
 });
@@ -379,8 +383,8 @@ function syncCamHudUi() {
   if (n1) n1.textContent = getDisplayName(state.teams[1], state.mode);
   if ($('cam-score-0')) $('cam-score-0').textContent = state.teams[0].score;
   if ($('cam-score-1')) $('cam-score-1').textContent = state.teams[1].score;
-  if ($('cam-color-0')) $('cam-color-0').style.background = state.teams[0].color || '#0ea5e9';
-  if ($('cam-color-1')) $('cam-color-1').style.background = state.teams[1].color || '#ef4444';
+  if ($('cam-color-0')) $('cam-color-0').style.background = state.teams[0].shirtColor || '#0ea5e9';
+  if ($('cam-color-1')) $('cam-color-1').style.background = state.teams[1].shirtColor || '#ef4444';
   const bugBtn = $('cam-btn-bug');
   if (bugBtn) bugBtn.textContent = state.graphics?.scoreboardVisible ? 'Ẩn điểm' : 'Hiện điểm';
 }
@@ -388,7 +392,6 @@ function syncCamHudUi() {
 function commitCamState() {
   state.updatedAt = Date.now();
   render(state);
-  syncCamHudUi();
   sync.publish(state);
 }
 
@@ -403,7 +406,7 @@ function renderCamComments() {
     btn.innerHTML = `<b>${c.user}:</b> ${c.text}`;
     btn.addEventListener('click', () => {
       state.graphics.lowerThird = { title: `@${c.user}`, subtitle: c.text };
-      state.graphics.scene = 'lower_third';
+      state.graphics.activeScene = 'lower_third';
       commitCamState();
     });
     list.appendChild(btn);
@@ -429,6 +432,7 @@ function initCamBlvHud() {
   $('cam-btn-clean')?.addEventListener('click', async () => {
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete('camera');
+    cleanUrl.searchParams.set('room', roomId);
     try {
       await navigator.clipboard.writeText(cleanUrl.toString());
       $('cam-btn-clean').textContent = 'Đã copy link sạch ✓';
@@ -444,7 +448,7 @@ function initCamBlvHud() {
     camComments.unshift({ user: 'BLV', text: text.trim() });
     renderCamComments();
     state.graphics.lowerThird = { title: 'BÌNH LUẬN VIÊN', subtitle: text.trim() };
-    state.graphics.scene = 'lower_third';
+    state.graphics.activeScene = 'lower_third';
     commitCamState();
   });
 
@@ -463,12 +467,12 @@ function initCamBlvHud() {
   });
 
   $('cam-btn-undo')?.addEventListener('click', () => {
-    state = undoLastAction(state);
+    state = undoPoint(state);
     commitCamState();
   });
 
   $('cam-btn-swap')?.addEventListener('click', () => {
-    state = swapSides(state);
+    state = swapCourtSides(state);
     commitCamState();
   });
 
@@ -478,14 +482,14 @@ function initCamBlvHud() {
       speed: 0.6,
       durationSec: 6,
       label: 'PHA CẦU ĐÁNG CHÚ Ý',
-      ts: Date.now(),
+      triggeredAt: Date.now(),
     };
     commitCamState();
   });
 
   hud.querySelectorAll('[data-scene]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.graphics.scene = btn.dataset.scene;
+      state.graphics.activeScene = btn.dataset.scene;
       commitCamState();
     });
   });
@@ -495,13 +499,6 @@ function initCamBlvHud() {
     commitCamState();
   });
 }
-
-// Keep BLV HUD in sync when external state arrives
-const _origRender = render;
-render = function wrappedRender(s) {
-  _origRender(s);
-  syncCamHudUi();
-};
 
 render(state);
 initCleanCameraMode();

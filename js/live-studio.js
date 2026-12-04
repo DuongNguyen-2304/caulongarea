@@ -32,6 +32,10 @@ const blvComments = [
 const sync = new LiveSync({
   role: 'controller',
   roomId,
+  onState: (incoming) => {
+    state = incoming;
+    renderAll();
+  },
   onStatus: (st) => updateSyncTelemetry(st),
 });
 
