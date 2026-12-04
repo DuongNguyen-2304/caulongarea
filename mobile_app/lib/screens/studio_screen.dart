@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../models/match_state.dart';
 import '../services/broadcast_engine.dart';
 import '../widgets/broadcast_hud_overlay.dart';
@@ -140,7 +142,19 @@ class _StudioScreenState extends State<StudioScreen> {
   }
 
   Widget _buildCameraBackdrop() {
-    // Native HaishinKit / RootEncoder TextureView mounts here via PlatformView on device.
+    // Mount real native hardware camera PlatformView on iOS & Android
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      return const UiKitView(
+        viewType: 'com.caulongarea.hud/camera_preview',
+        creationParamsCodec: StandardMessageCodec(),
+      );
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return const AndroidView(
+        viewType: 'com.caulongarea.hud/camera_preview',
+        creationParamsCodec: StandardMessageCodec(),
+      );
+    }
     return Container(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
@@ -198,6 +212,11 @@ class _StudioScreenState extends State<StudioScreen> {
             ),
           ),
           const Spacer(),
+          IconButton(
+            onPressed: _engine.switchCamera,
+            icon: const Icon(Icons.cameraswitch_outlined, size: 20),
+            tooltip: 'Đổi Camera Trước / Sau',
+          ),
           IconButton(
             onPressed: _state.toggleCleanCameraMode,
             icon: const Icon(Icons.fullscreen, size: 20),

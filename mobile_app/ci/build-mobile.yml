@@ -10,7 +10,7 @@ on:
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build Android APK (with Native Camera Plugin)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,10 +28,42 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Hydrate Android platform files & run unit tests
+      - name: Hydrate Android project & inject Native Camera + Permissions
         working-directory: mobile_app
         run: |
           flutter create --platforms=android --org com.caulongarea .
+          mkdir -p android/app/src/main/kotlin/com/caulongarea/hud
+          cp native_bridges/android/BroadcastPlugin.kt android/app/src/main/kotlin/com/caulongarea/hud/BroadcastPlugin.kt
+
+          # Add CAMERA, RECORD_AUDIO, INTERNET permissions to AndroidManifest.xml
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p).read()
+          perms = """    <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n"""
+          if "android.permission.CAMERA" not in s:
+              s = s.replace("<application", perms + "    <application", 1)
+              open(p, "w").write(s)
+          '
+
+          # Register BroadcastPlugin in MainActivity.kt
+          MAIN_KT=$(find android/app/src/main/kotlin -name "MainActivity.kt" | head -n 1)
+          cat > "$MAIN_KT" << 'EOF'
+          package com.caulongarea.sports_hud_live
+
+          import com.caulongarea.hud.BroadcastPlugin
+          import io.flutter.embedding.android.FlutterActivity
+          import io.flutter.embedding.engine.FlutterEngine
+
+          class MainActivity : FlutterActivity() {
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  flutterEngine.plugins.add(BroadcastPlugin())
+              }
+          }
+          EOF
+
           flutter pub get
           flutter test
 
@@ -46,7 +78,7 @@ jobs:
           path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
 
   build-ios:
-    name: Build iOS Unsigned IPA (macOS Cloud)
+    name: Build iOS Unsigned IPA (with Native Camera & Ring Buffer)
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -58,10 +90,37 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Hydrate iOS platform files & run unit tests
+      - name: Hydrate iOS project & inject Native Camera + Info.plist permissions
         working-directory: mobile_app
         run: |
           flutter create --platforms=ios --org com.caulongarea .
+          cp native_bridges/ios/BroadcastPlugin.swift ios/Runner/BroadcastPlugin.swift
+
+          # Inject Camera & Microphone usage descriptions into Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'Sports HUD AI cần quyền Camera để quay và phát trực tiếp 1080p.'" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Sports HUD AI cần quyền Micro để thu âm thanh trận đấu khi phát trực tiếp.'" ios/Runner/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Add :io.flutter.embedded_views_preview bool true" ios/Runner/Info.plist || true
+
+          # Register BroadcastPlugin in AppDelegate.swift
+          cat > ios/Runner/AppDelegate.swift << 'EOF'
+          import Flutter
+          import UIKit
+
+          @main
+          @objc class AppDelegate: FlutterAppDelegate {
+            override func application(
+              _ application: UIApplication,
+              didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+            ) -> Bool {
+              GeneratedPluginRegistrant.register(with: self)
+              if let registrar = self.registrar(forPlugin: "BroadcastPlugin") {
+                BroadcastPlugin.register(with: registrar)
+              }
+              return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+            }
+          }
+          EOF
+
           flutter pub get
           flutter test
 
