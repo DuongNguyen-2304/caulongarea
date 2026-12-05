@@ -354,13 +354,13 @@ async function initCleanCameraMode() {
       mediaStream.getTracks().forEach((t) => t.stop());
       mediaStream = null;
     }
-    // Use natural uncropped 30fps wide sensor (forcing 60fps or portrait 1080x1920 crops iPhone FOV!)
+    // Smooth 720p@30fps wide sensor: crisp HD for WebRTC + zero thermal lag on iOS Safari
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: currentFacingMode },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-        frameRate: { ideal: 30 },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30, max: 30 },
       },
       audio: true,
     });
@@ -380,14 +380,20 @@ async function initCleanCameraMode() {
     applyCameraZoom(currentZoom);
     sync.attachLocalStream(mediaStream);
 
+    // Lightweight 1.2Mbps / 2s ring buffer (avoids double-encoding lag on iOS Safari while streaming WebRTC)
     if (typeof MediaRecorder !== 'undefined') {
+      try {
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+          mediaRecorder.stop();
+        }
+      } catch (_) {}
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
         ? 'video/webm;codecs=vp8'
         : MediaRecorder.isTypeSupported('video/mp4')
           ? 'video/mp4'
           : '';
       mediaRecorder = mime
-        ? new MediaRecorder(mediaStream, { mimeType: mime, videoBitsPerSecond: 3500000 })
+        ? new MediaRecorder(mediaStream, { mimeType: mime, videoBitsPerSecond: 1200000 })
         : new MediaRecorder(mediaStream);
 
       mediaRecorder.ondataavailable = (ev) => {
@@ -399,7 +405,7 @@ async function initCleanCameraMode() {
           }
         }
       };
-      mediaRecorder.start(1000);
+      mediaRecorder.start(2000);
     }
   } catch (err) {
     console.warn('Camera init failed:', err);
@@ -789,6 +795,23 @@ function initCamBlvHud() {
       commitCamState();
     });
   });
+
+  // Keep phone screen awake during livestream (Screen Wake Lock API + auto re-acquire)
+  let wakeLockSentinel = null;
+  const requestKeepAwake = async () => {
+    try {
+      if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+        if (!wakeLockSentinel || wakeLockSentinel.released) {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+        }
+      }
+    } catch (_) {}
+  };
+  requestKeepAwake();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') requestKeepAwake();
+  });
+  document.addEventListener('pointerdown', requestKeepAwake, { passive: true });
 
   // Disable iOS Safari double-tap zoom globally on BLV buttons
   let lastTouchEnd = 0;

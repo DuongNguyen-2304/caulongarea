@@ -1030,6 +1030,29 @@ body.layout-9-16 .replay-bug {
    BLV ON-CAMERA CONTROLS (ONLY shown when ?camera=1)
    Never rendered on clean viewer/OBS output.
    ========================================================= */
+body.has-cam-blv {
+  background: #05070A !important;
+}
+/* Disable costly real-time backdrop-filter over live <video> on iOS Safari to prevent lag/stutter */
+body.has-cam-blv .scorebar,
+body.has-cam-blv .scorebug,
+body.has-cam-blv .cam-pill-btn,
+body.has-cam-blv .cam-blv-dock,
+body.has-cam-blv .cam-setup-sheet {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.has-cam-blv .cam-blv-dock {
+  background: rgba(9, 11, 14, 0.88);
+}
+body.has-cam-blv .cam-pill-btn,
+body.has-cam-blv .cam-p2p-badge {
+  background: rgba(9, 11, 14, 0.86);
+}
+body.has-cam-blv .camera-bg {
+  will-change: transform;
+}
+
 .cam-blv-hud {
   position: fixed;
   inset: 0;
