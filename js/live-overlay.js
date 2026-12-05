@@ -54,6 +54,44 @@ let cameraFitContain = true; // Default: uncropped full native FOV (fixes 1x app
 let minNativeZoom = 1.0;
 let replaySpeedPref = 0.6;
 let replayDurPref = 7;
+let rotateHintDismissed = false;
+let lastAppliedCamLayout = null;
+
+function syncOrientationForLayout(layout) {
+  if (!enableCamera) return;
+  const isLandscapeTarget = layout === '16:9';
+
+  // Attempt native Screen Orientation Lock (works on Android Chrome / installed PWA)
+  try {
+    if (screen.orientation) {
+      if (isLandscapeTarget && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      } else if (!isLandscapeTarget && screen.orientation.unlock) {
+        screen.orientation.unlock();
+      }
+    }
+  } catch (_) {}
+
+  // Update rotate prompt banner on iOS Safari / unlocked mobile browsers
+  const hint = $('cam-rotate-hint');
+  if (hint) {
+    const phoneIsPortrait = window.innerHeight > window.innerWidth;
+    if (!phoneIsPortrait) rotateHintDismissed = false;
+    hint.hidden = !(isLandscapeTarget && phoneIsPortrait && !rotateHintDismissed);
+  }
+
+  // Re-apply camera track aspect ratio when switching 16:9 <-> 9:16
+  if (mediaStream && lastAppliedCamLayout !== layout) {
+    lastAppliedCamLayout = layout;
+    const vTrack = mediaStream.getVideoTracks()[0];
+    if (vTrack && vTrack.applyConstraints) {
+      const targetConstraints = isLandscapeTarget
+        ? { width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } }
+        : { width: { ideal: 720 }, height: { ideal: 1280 }, aspectRatio: { ideal: 9 / 16 } };
+      vTrack.applyConstraints(targetConstraints).catch(() => {});
+    }
+  }
+}
 
 function startRingRecorder(stream) {
   if (!stream || typeof MediaRecorder === 'undefined') return;
@@ -147,6 +185,7 @@ function applyLayout(layout, hudStyle) {
   if (guide) {
     guide.hidden = !(isPreview && isPortrait && showSafeZoneGuide);
   }
+  syncOrientationForLayout(layout);
 }
 
 function renderStackedNames(container, team, mode) {
@@ -949,6 +988,17 @@ function initCamBlvHud() {
     if (document.visibilityState === 'visible') requestKeepAwake();
   });
   document.addEventListener('pointerdown', requestKeepAwake, { passive: true });
+
+  // Dismissible rotate hint + auto-hide on phone rotation
+  $('cam-btn-dismiss-rotate')?.addEventListener('click', () => {
+    rotateHintDismissed = true;
+    if ($('cam-rotate-hint')) $('cam-rotate-hint').hidden = true;
+  });
+  const onOrientChange = () => {
+    syncOrientationForLayout(state.layout || forcedLayout || '9:16');
+  };
+  window.addEventListener('resize', onOrientChange);
+  window.addEventListener('orientationchange', onOrientChange);
 
   // Disable iOS Safari double-tap zoom globally on BLV buttons
   let lastTouchEnd = 0;

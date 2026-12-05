@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/live-overlay.css?v=20261205l">
+  <link rel="stylesheet" href="css/live-overlay.css?v=20261205n">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body class="layout-16-9 hud-bwf">
@@ -278,6 +278,12 @@
       </div>
     </div>
 
+    <!-- Auto-shown ONLY when 16:9 is selected while phone is still held vertically -->
+    <div id="cam-rotate-hint" class="cam-rotate-hint" hidden>
+      <span>↻ Xoay ngang điện thoại để quay & phát 16:9 chuẩn</span>
+      <button type="button" id="cam-btn-dismiss-rotate" class="cam-mini-btn">Đã hiểu</button>
+    </div>
+
     <!-- Bottom Interactive Area -->
     <div id="cam-blv-dock" class="cam-blv-dock">
       <!-- Quick Camera Zoom Strip -->
@@ -465,6 +471,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/live-overlay.js?v=20261205m"></script></script></script></script></script>
+  <script type="module" src="js/live-overlay.js?v=20261205n"></script></script></script></script></script></script>
 </body>
 </html>
