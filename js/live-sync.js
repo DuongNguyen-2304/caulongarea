@@ -12,12 +12,16 @@ export class LiveSync {
    * @param {(state: Object) => void} [opts.onState]
    * @param {(status: { mode: string, peers: number, text: string }) => void} [opts.onStatus]
    */
-  constructor({ role, roomId, onState, onStatus }) {
+  constructor({ role, roomId, onState, onStatus, onRemoteStream }) {
     this.role = role;
     this.roomId = (roomId || 'DEMO01').toUpperCase().replace(/[^A-Z0-9]/g, '');
     this.onState = onState || (() => {});
     this.onStatus = onStatus || (() => {});
+    this.onRemoteStream = onRemoteStream || (() => {});
     this.lastState = null;
+    this.localStream = null;
+    this.activeCall = null;
+    this.retryTimer = null;
     this.bc = null;
     this.peer = null;
     this.conns = new Set();
@@ -25,6 +29,23 @@ export class LiveSync {
 
     this._initLocalSync();
     this._initPeerSync();
+  }
+
+  attachLocalStream(stream) {
+    this.localStream = stream;
+    if (this.role === 'controller' && this.conns.size > 0 && this.peer && !this.peer.destroyed) {
+      this._callOverlayWithStream(`shud-ov-${this.roomId}`);
+    }
+  }
+
+  _callOverlayWithStream(overlayPeerId) {
+    if (!this.localStream || !this.peer || this.peer.destroyed) return;
+    try {
+      if (this.activeCall) {
+        try { this.activeCall.close(); } catch (_) {}
+      }
+      this.activeCall = this.peer.call(overlayPeerId, this.localStream);
+    } catch (_) {}
   }
 
   _storageKey() {
@@ -119,21 +140,30 @@ export class LiveSync {
             );
           });
         });
+        this.peer.on('call', (call) => {
+          try {
+            call.answer();
+            call.on('stream', (remoteStream) => {
+              this.onRemoteStream(remoteStream);
+            });
+          } catch (_) {}
+        });
         this.peer.on('error', () => {
           if (!this.destroyed) {
             this._emitStatus('local', 'Đồng bộ nội bộ (Same-device)');
           }
         });
       } else {
-        // Controller connects to Overlay Peer
+        // Controller connects to Overlay Peer and auto-retries every 2.5s until Viewer opens
         this.peer = new Peer(undefined, { debug: 0 });
         this.peer.on('open', () => {
           if (this.destroyed) return;
           this._connectToOverlay(overlayPeerId);
+          this._startRetryLoop(overlayPeerId);
         });
         this.peer.on('error', () => {
-          if (!this.destroyed) {
-            this._emitStatus('local', 'Chế độ nội bộ (Chưa mở Overlay từ xa)');
+          if (!this.destroyed && this.conns.size === 0) {
+            this._emitStatus('local', `Đang chờ màn hình khán giả (${this.roomId})...`);
           }
         });
       }
@@ -144,22 +174,37 @@ export class LiveSync {
     }
   }
 
+  _startRetryLoop(overlayPeerId) {
+    clearInterval(this.retryTimer);
+    this.retryTimer = setInterval(() => {
+      if (this.destroyed || !this.peer || this.peer.destroyed) return;
+      if (this.conns.size === 0) {
+        this._connectToOverlay(overlayPeerId);
+      }
+    }, 2800);
+  }
+
   _connectToOverlay(overlayPeerId) {
-    if (!this.peer || this.destroyed) return;
-    const conn = this.peer.connect(overlayPeerId, { reliable: true });
+    if (!this.peer || this.destroyed || this.peer.destroyed) return;
+    let conn;
+    try {
+      conn = this.peer.connect(overlayPeerId, { reliable: true });
+    } catch (_) {
+      return;
+    }
     conn.on('open', () => {
       this.conns.add(conn);
       this._emitStatus('connected', `Đã đồng bộ Overlay (${this.roomId})`);
       if (this.lastState) {
         conn.send({ type: 'state', payload: this.lastState });
       }
+      if (this.localStream) {
+        this._callOverlayWithStream(overlayPeerId);
+      }
     });
     conn.on('close', () => {
       this.conns.delete(conn);
       this._emitStatus('local', 'Overlay đã ngắt · Tự thử nối lại...');
-      if (!this.destroyed) {
-        setTimeout(() => this._connectToOverlay(overlayPeerId), 3500);
-      }
     });
     conn.on('error', () => {
       this.conns.delete(conn);
@@ -193,6 +238,10 @@ export class LiveSync {
 
   destroy() {
     this.destroyed = true;
+    clearInterval(this.retryTimer);
+    if (this.activeCall) {
+      try { this.activeCall.close(); } catch (_) {}
+    }
     window.removeEventListener('storage', this._onStorageEvent);
     if (this.bc) {
       try { this.bc.close(); } catch (_) {}

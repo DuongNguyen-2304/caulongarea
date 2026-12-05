@@ -18,9 +18,14 @@ const roomId = (params.get('room') || savedRoom || 'DEMO01').toUpperCase();
 let forcedLayout = params.get('layout'); // optional '16:9' | '9:16'
 const enableCamera = params.get('camera') === '1';
 const isPreview = params.get('preview') === '1';
+const isTransparent = params.get('transparent') === '1';
+const isViewerMode = !enableCamera && !isPreview && !isTransparent;
 
 if (isPreview) {
   document.body.classList.add('is-preview');
+}
+if (isViewerMode) {
+  document.body.classList.add('is-viewer-mode');
 }
 
 let state = createDefaultLiveState(roomId);
@@ -360,6 +365,7 @@ async function initCleanCameraMode() {
     videoEl.srcObject = mediaStream;
     videoEl.hidden = false;
     applyCameraZoom(currentZoom);
+    sync.attachLocalStream(mediaStream);
 
     if (typeof MediaRecorder !== 'undefined') {
       const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
@@ -404,7 +410,43 @@ const sync = new LiveSync({
   role: enableCamera ? 'controller' : 'overlay',
   roomId,
   onState: (incoming) => render(incoming),
+  onStatus: (st) => {
+    const waitEl = $('viewer-wait');
+    const waitTxt = $('viewer-wait-text');
+    if (!waitEl || !isViewerMode) return;
+    if (st.mode === 'connected') {
+      if (waitTxt) waitTxt.textContent = `Đã kết nối phòng ${roomId} · Đang tải hình ảnh...`;
+    } else {
+      waitEl.hidden = false;
+      if (waitTxt) waitTxt.textContent = `Phòng ${roomId} · ${st.text}`;
+    }
+  },
+  onRemoteStream: (remoteStream) => {
+    const videoEl = $('camera-bg');
+    if (videoEl) {
+      videoEl.srcObject = remoteStream;
+      videoEl.muted = true;
+      videoEl.hidden = false;
+      videoEl.play().catch(() => {});
+    }
+    if ($('viewer-wait')) $('viewer-wait').hidden = true;
+    const unmuteBtn = $('viewer-unmute');
+    if (unmuteBtn && isViewerMode) {
+      unmuteBtn.hidden = false;
+      unmuteBtn.onclick = () => {
+        if (videoEl) {
+          videoEl.muted = false;
+          videoEl.play().catch(() => {});
+        }
+        unmuteBtn.hidden = true;
+      };
+    }
+  },
 });
+
+if (isViewerMode && $('viewer-wait')) {
+  $('viewer-wait').hidden = false;
+}
 
 // =========================================================
 // BLV ON-CAMERA CONTROLS (ONLY active when ?camera=1)

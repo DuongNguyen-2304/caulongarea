@@ -7,11 +7,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/live-overlay.css?v=20261205d">
+  <link rel="stylesheet" href="css/live-overlay.css?v=20261205e">
 </head>
 <body class="layout-16-9 hud-bwf">
   <video id="camera-bg" class="camera-bg" autoplay playsinline muted hidden></video>
   <video id="replay-video" class="replay-video" playsinline muted hidden></video>
+
+  <!-- Viewer Waiting / Unmute Helper (hidden automatically when stream plays or in OBS ?transparent=1) -->
+  <div id="viewer-wait" class="viewer-wait" hidden>
+    <span class="vw-dot"></span>
+    <span id="viewer-wait-text">Đang kết nối tín hiệu trực tiếp từ máy BLV...</span>
+  </div>
+  <button type="button" id="viewer-unmute" class="viewer-unmute" hidden>🔊 Bật tiếng</button>
 
   <!-- Preview-Only TikTok 9:16 Safe Zone Ghost Guide (never shown on live broadcast output) -->
   <div id="tiktok-safe-guide" class="tt-guide" hidden aria-hidden="true">
@@ -421,6 +428,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/live-overlay.js?v=20261205d"></script>
+  <script type="module" src="js/live-overlay.js?v=20261205e"></script>
 </body>
 </html>

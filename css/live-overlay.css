@@ -1486,3 +1486,69 @@ html, body, button, input, select, label, .cam-blv-hud {
   color: #94A3B8;
 }
 .cam-room-info strong { color: #38BDF8; }
+
+/* =========================================================
+   CLEAN VIEWER MODE (Standalone Browser / Mobile Viewer)
+   Dark broadcast canvas + centered 9:16 portrait framing on wide desktop screens
+   (OBS transparent mode via ?transparent=1 stays 100% transparent)
+   ========================================================= */
+body.is-viewer-mode {
+  background: #05070A;
+}
+@media (min-aspect-ratio: 3/4) {
+  body.is-viewer-mode.layout-9-16 .stage,
+  body.is-viewer-mode.layout-9-16 .camera-bg,
+  body.is-viewer-mode.layout-9-16 .replay-video {
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(100vw, calc(100vh * 9 / 16));
+    height: 100vh;
+  }
+}
+
+.viewer-wait {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(9, 11, 14, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #E2E8F0;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(10px);
+}
+.viewer-wait[hidden] { display: none; }
+.vw-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #F59E0B;
+  animation: pulseDot 1s infinite;
+}
+
+.viewer-unmute {
+  position: fixed;
+  right: 16px;
+  bottom: 20px;
+  z-index: 65;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(9, 11, 14, 0.82);
+  color: #F8FAFC;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+.viewer-unmute[hidden] { display: none; }
