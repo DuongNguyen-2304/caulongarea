@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/live-overlay.css?v=20261205k">
+  <link rel="stylesheet" href="css/live-overlay.css?v=20261205l">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body class="layout-16-9 hud-bwf">
@@ -269,7 +269,8 @@
       <div class="cam-top-group">
         <button type="button" id="cam-btn-setup" class="cam-pill-btn primary">⚙ Cài đặt</button>
         <button type="button" id="cam-btn-flip" class="cam-pill-btn" title="Đổi camera trước/sau">⇄ Cam</button>
-        <span id="cam-p2p-badge" class="cam-p2p-badge" title="Trạng thái kết nối tới Link khán giả">● P2P</span>
+        <button type="button" id="cam-btn-mic" class="cam-pill-btn mic-on" title="Bật/tắt Micro BLV">🎙 Mic</button>
+        <span id="cam-p2p-badge" class="cam-p2p-badge" title="Trạng thái kết nối tới Link khán giả">● Chờ xem</span>
       </div>
       <div class="cam-top-group">
         <button type="button" id="cam-btn-clean" class="cam-pill-btn accent">Link sạch</button>
@@ -343,6 +344,7 @@
           <button type="button" class="cam-stab active" data-ctab="players">VĐV & Ảnh</button>
           <button type="button" class="cam-stab" data-ctab="match">Giải đấu</button>
           <button type="button" class="cam-stab" data-ctab="camera">Góc quay</button>
+          <button type="button" class="cam-stab" data-ctab="platforms">Phát sóng</button>
         </div>
         <button type="button" id="cam-btn-close-setup" class="cam-close-btn">Xong</button>
       </div>
@@ -427,10 +429,42 @@
             <div class="cam-room-info">Mã phòng đồng bộ: <strong id="cam-room-id">------</strong></div>
           </div>
         </div>
+
+        <!-- Tab: Platforms (TikTok / YouTube / Facebook / OBS) -->
+        <div class="cam-tab-pane" id="ctab-platforms">
+          <div class="cam-form-group">
+            <div class="cam-fg-title">Chọn nhanh nền tảng phát sóng</div>
+            <div class="cam-fg-grid">
+              <button type="button" class="cam-plat-btn tiktok" data-plat="tiktok">TikTok 9:16</button>
+              <button type="button" class="cam-plat-btn youtube" data-plat="youtube">YouTube 16:9</button>
+              <button type="button" class="cam-plat-btn facebook" data-plat="facebook">Facebook 16:9</button>
+              <button type="button" class="cam-plat-btn obs" data-plat="obs">OBS Trong suốt</button>
+            </div>
+            <div id="cam-plat-hint" class="cam-plat-hint">
+              Chọn nền tảng để tự động chỉnh khung hình chuẩn & copy link dán thẳng vào OBS / TikTok Live Studio / PRISM Live (có sẵn hình + tiếng + Replay 0.6x).
+            </div>
+          </div>
+
+          <div class="cam-form-group">
+            <div class="cam-fg-title">Cài đặt phát lại (Instant Replay)</div>
+            <div class="cam-fg-grid">
+              <select id="cam-sel-replay-speed" aria-label="Tốc độ chiếu lại">
+                <option value="0.5">Chậm 0.5x</option>
+                <option value="0.6" selected>Chuẩn 0.6x</option>
+                <option value="0.75">Nhanh 0.75x</option>
+              </select>
+              <select id="cam-sel-replay-dur" aria-label="Thời lượng chiếu lại">
+                <option value="5">5 giây cuối</option>
+                <option value="7" selected>7 giây cuối</option>
+                <option value="10">10 giây cuối</option>
+              </select>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <script type="module" src="js/live-overlay.js?v=20261205k"></script></script></script></script></script>
+  <script type="module" src="js/live-overlay.js?v=20261205l"></script></script></script></script></script>
 </body>
 </html>

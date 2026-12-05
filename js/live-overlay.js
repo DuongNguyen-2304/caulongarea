@@ -42,15 +42,61 @@ let lastReplayTs = 0;
 let fxTimer = null;
 let replayTimer = null;
 
-// Ring buffer + Camera Zoom/Facing state when ?camera=1 is enabled
+// Ring buffer + Camera Zoom/Facing/Replay state
 let mediaStream = null;
 let mediaRecorder = null;
+let ringInitChunk = null; // First MediaRecorder chunk holds container header (required for valid Blob after pruning!)
 let ringChunks = []; // { blob, ts }
 const RING_MAX_MS = 14000;
 let currentFacingMode = 'environment';
 let currentZoom = 1.0;
 let cameraFitContain = true; // Default: uncropped full native FOV (fixes 1x appearing zoomed-in on iPhone!)
 let minNativeZoom = 1.0;
+let replaySpeedPref = 0.6;
+let replayDurPref = 7;
+
+function startRingRecorder(stream) {
+  if (!stream || typeof MediaRecorder === 'undefined') return;
+  try {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      mediaRecorder.stop();
+    }
+  } catch (_) {}
+  ringInitChunk = null;
+  ringChunks = [];
+
+  try {
+    const vTracks = stream.getVideoTracks();
+    if (!vTracks.length) return;
+    // Record video-only ring buffer for crisp silent slow-mo replay (zero audio echo)
+    const recStream = new MediaStream([vTracks[0]]);
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+      ? 'video/webm;codecs=vp8'
+      : MediaRecorder.isTypeSupported('video/webm')
+        ? 'video/webm'
+        : MediaRecorder.isTypeSupported('video/mp4')
+          ? 'video/mp4'
+          : '';
+    mediaRecorder = mime
+      ? new MediaRecorder(recStream, { mimeType: mime, videoBitsPerSecond: 1400000 })
+      : new MediaRecorder(recStream);
+
+    mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        const now = Date.now();
+        if (!ringInitChunk) {
+          ringInitChunk = ev.data;
+          return;
+        }
+        ringChunks.push({ blob: ev.data, ts: now });
+        while (ringChunks.length > 2 && now - ringChunks[0].ts > RING_MAX_MS) {
+          ringChunks.shift();
+        }
+      }
+    };
+    mediaRecorder.start(1000);
+  } catch (_) {}
+}
 
 async function applyCameraZoom(z) {
   currentZoom = Math.max(minNativeZoom, Math.min(4, Number(z) || 1));
@@ -311,9 +357,12 @@ function triggerReplayOverlay(rep) {
   livePill.hidden = true;
   bug.hidden = false;
 
-  if (enableCamera && ringChunks.length > 1) {
+  if (ringInitChunk && ringChunks.length > 0) {
     const replayVideo = $('replay-video');
-    const blob = new Blob(ringChunks.map((c) => c.blob), { type: ringChunks[0].blob.type || 'video/webm' });
+    const cutoff = Date.now() - Math.max(3, rep.durationSec || 7) * 1000;
+    const recent = ringChunks.filter((c) => c.ts >= cutoff).map((c) => c.blob);
+    const parts = [ringInitChunk, ...(recent.length ? recent : ringChunks.map((c) => c.blob))];
+    const blob = new Blob(parts, { type: ringInitChunk.type || 'video/webm' });
     const url = URL.createObjectURL(blob);
     replayVideo.src = url;
     replayVideo.playbackRate = rep.speed || 0.6;
@@ -399,33 +448,11 @@ async function initCleanCameraMode() {
     applyCameraZoom(currentZoom);
     sync.attachLocalStream(mediaStream);
 
-    // Note: Skip continuous background MediaRecorder on iOS Safari (known WebKit bug: MediaRecorder + WebRTC on same camera track causes severe lag and blank white local preview)
+    // Note: Skip continuous background MediaRecorder on iOS Safari (known WebKit bug: MediaRecorder + WebRTC on same camera track causes severe lag and blank white local preview).
+    // On iOS, the PC Viewer / OBS side automatically records the rolling Replay ring buffer from remoteStream!
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (!isIOS && typeof MediaRecorder !== 'undefined') {
-      try {
-        if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-          mediaRecorder.stop();
-        }
-      } catch (_) {}
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
-        ? 'video/webm;codecs=vp8'
-        : MediaRecorder.isTypeSupported('video/mp4')
-          ? 'video/mp4'
-          : '';
-      mediaRecorder = mime
-        ? new MediaRecorder(mediaStream, { mimeType: mime, videoBitsPerSecond: 1200000 })
-        : new MediaRecorder(mediaStream);
-
-      mediaRecorder.ondataavailable = (ev) => {
-        if (ev.data && ev.data.size > 0) {
-          const now = Date.now();
-          ringChunks.push({ blob: ev.data, ts: now });
-          while (ringChunks.length > 2 && now - ringChunks[0].ts > RING_MAX_MS) {
-            ringChunks.shift();
-          }
-        }
-      };
-      mediaRecorder.start(2000);
+    if (!isIOS) {
+      startRingRecorder(mediaStream);
     }
   } catch (err) {
     console.warn('Camera init failed:', err);
@@ -490,6 +517,8 @@ const sync = new LiveSync({
 
     videoEl.srcObject = remoteStream;
     videoEl.hidden = false;
+    // Start rolling 14s Replay Ring Buffer on Viewer/OBS side (works even when BLV phone is iPhone!)
+    startRingRecorder(remoteStream);
 
     // Try playing WITH sound first (works immediately in OBS & when user already interacted)
     enableSound()
@@ -688,12 +717,76 @@ function initCamBlvHud() {
   $('cam-btn-replay')?.addEventListener('click', () => {
     state.graphics.replay = {
       active: true,
-      speed: 0.6,
-      durationSec: 6,
+      speed: replaySpeedPref,
+      durationSec: replayDurPref,
       label: 'PHA CẦU ĐÁNG CHÚ Ý',
       triggeredAt: Date.now(),
     };
     commitCamState();
+  });
+
+  // Live Mic mute/unmute toggle on BLV phone
+  $('cam-btn-mic')?.addEventListener('click', () => {
+    const aTracks = mediaStream?.getAudioTracks?.() || [];
+    if (!aTracks.length) return;
+    const nextEnabled = !aTracks[0].enabled;
+    aTracks.forEach((t) => { t.enabled = nextEnabled; });
+    const micBtn = $('cam-btn-mic');
+    if (micBtn) {
+      micBtn.classList.toggle('mic-on', nextEnabled);
+      micBtn.classList.toggle('mic-off', !nextEnabled);
+      micBtn.textContent = nextEnabled ? '🎙 Mic' : '🔇 Tắt';
+    }
+  });
+
+  // Replay speed & duration selectors
+  $('cam-sel-replay-speed')?.addEventListener('change', (e) => {
+    replaySpeedPref = Number(e.target.value) || 0.6;
+    if ($('cam-btn-replay')) $('cam-btn-replay').textContent = `Replay ${replaySpeedPref}x`;
+  });
+  $('cam-sel-replay-dur')?.addEventListener('change', (e) => {
+    replayDurPref = Number(e.target.value) || 7;
+  });
+
+  // 1-Tap Platform Presets (TikTok / YouTube / Facebook / OBS Transparent)
+  hud.querySelectorAll('[data-plat]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const plat = btn.dataset.plat;
+      forcedLayout = null;
+      const outUrl = new URL(window.location.href);
+      outUrl.searchParams.delete('camera');
+      outUrl.searchParams.delete('transparent');
+      outUrl.searchParams.set('room', roomId);
+
+      let hint = '';
+      if (plat === 'tiktok') {
+        state.layout = '9:16';
+        state.graphics.hudStyle = 'tiktok_bar';
+        outUrl.searchParams.set('layout', '9:16');
+        hint = 'Đã chọn TikTok 9:16 & copy link! Dán vào TikTok Live Studio / OBS / PRISM Live (1080×1920).';
+      } else if (plat === 'youtube') {
+        state.layout = '16:9';
+        state.graphics.hudStyle = 'bwf';
+        outUrl.searchParams.set('layout', '16:9');
+        hint = 'Đã chọn YouTube 16:9 & copy link! Dán vào OBS Browser Source (1920×1080) rồi phát lên YouTube.';
+      } else if (plat === 'facebook') {
+        state.layout = '16:9';
+        state.graphics.hudStyle = 'bwf';
+        outUrl.searchParams.set('layout', '16:9');
+        hint = 'Đã chọn Facebook 16:9 & copy link! Dán vào OBS / PRISM Live rồi đẩy lên Facebook Live.';
+      } else if (plat === 'obs') {
+        outUrl.searchParams.set('layout', state.layout || '9:16');
+        outUrl.searchParams.set('transparent', '1');
+        hint = 'Đã copy link OBS Trong suốt (?transparent=1) — chỉ hiển thị đồ họa sạch để đè lên nguồn camera riêng trong OBS.';
+      }
+      commitCamState();
+      if ($('cam-plat-hint')) $('cam-plat-hint').textContent = hint;
+      try {
+        await navigator.clipboard.writeText(outUrl.toString());
+      } catch {
+        window.prompt('Copy link phát sóng:', outUrl.toString());
+      }
+    });
   });
 
   hud.querySelectorAll('[data-scene]').forEach((btn) => {
