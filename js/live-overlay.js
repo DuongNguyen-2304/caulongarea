@@ -580,7 +580,7 @@ function initCamBlvHud() {
   $('cam-btn-toggle')?.addEventListener('click', () => {
     const collapsed = !dock.hidden;
     dock.hidden = collapsed;
-    $('cam-btn-toggle').textContent = collapsed ? 'Hiện nút BLV' : 'Ẩn nút BLV';
+    $('cam-btn-toggle').textContent = collapsed ? 'Hiện nút' : 'Ẩn nút';
   });
 
   $('cam-btn-clean')?.addEventListener('click', async () => {
@@ -589,8 +589,8 @@ function initCamBlvHud() {
     cleanUrl.searchParams.set('room', roomId);
     try {
       await navigator.clipboard.writeText(cleanUrl.toString());
-      $('cam-btn-clean').textContent = 'Đã copy link sạch ✓';
-      setTimeout(() => { $('cam-btn-clean').textContent = 'Copy link sạch cho khán giả'; }, 2000);
+      $('cam-btn-clean').textContent = 'Đã copy ✓';
+      setTimeout(() => { $('cam-btn-clean').textContent = 'Link sạch'; }, 2000);
     } catch {
       window.prompt('Link sạch cho khán giả / OBS (không hiện nút bấm):', cleanUrl.toString());
     }
