@@ -7,7 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/live-overlay.css?v=20261205e">
+  <link rel="stylesheet" href="css/live-overlay.css?v=20261205f">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body class="layout-16-9 hud-bwf">
   <video id="camera-bg" class="camera-bg" autoplay playsinline muted hidden></video>
@@ -268,6 +269,7 @@
       <div class="cam-top-group">
         <button type="button" id="cam-btn-setup" class="cam-pill-btn primary">⚙ Cài đặt</button>
         <button type="button" id="cam-btn-flip" class="cam-pill-btn" title="Đổi camera trước/sau">⇄ Cam</button>
+        <span id="cam-p2p-badge" class="cam-p2p-badge" title="Trạng thái kết nối tới Link khán giả">● P2P</span>
       </div>
       <div class="cam-top-group">
         <button type="button" id="cam-btn-clean" class="cam-pill-btn accent">Link sạch</button>
@@ -281,6 +283,7 @@
       <div class="cam-zoom-strip">
         <span class="cam-zoom-lbl">Zoom <strong id="cam-zoom-val">1.0x</strong></span>
         <div class="cam-zoom-presets">
+          <button type="button" class="cam-z-btn" id="cam-btn-fit" title="Chuyển giữa Góc rộng không cắt và Đầy màn hình">Góc rộng</button>
           <button type="button" class="cam-z-btn active" data-zoom="1">1x</button>
           <button type="button" class="cam-z-btn" data-zoom="1.5">1.5x</button>
           <button type="button" class="cam-z-btn" data-zoom="2">2x</button>
@@ -428,6 +431,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/live-overlay.js?v=20261205e"></script>
+  <script type="module" src="js/live-overlay.js?v=20261205f"></script>
 </body>
 </html>

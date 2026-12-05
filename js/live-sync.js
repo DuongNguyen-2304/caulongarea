@@ -108,25 +108,56 @@ export class LiveSync {
     this.onState(state);
   }
 
+  async _loadPeerClass() {
+    if (typeof window !== 'undefined' && window.Peer) return window.Peer;
+    try {
+      const mod = await import('https://esm.sh/peerjs@1.5.4');
+      return mod.Peer || mod.default || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async _initPeerSync() {
     try {
-      // Load PeerJS dynamically from CDN (graceful fallback to local-only if offline)
-      const mod = await import('https://esm.sh/peerjs@1.5.4');
-      if (this.destroyed) return;
-      const Peer = mod.Peer || mod.default;
-      if (!Peer) return;
+      const Peer = await this._loadPeerClass();
+      if (this.destroyed || !Peer) {
+        if (!this.destroyed) this._emitStatus('local', 'Không tải được thư viện P2P');
+        return;
+      }
+
+      const peerOpts = {
+        debug: 0,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun.cloudflare.com:3478' },
+          ],
+        },
+      };
 
       const overlayPeerId = `shud-ov-${this.roomId}`;
 
       if (this.role === 'overlay') {
-        this.peer = new Peer(overlayPeerId, { debug: 0 });
+        this.peer = new Peer(overlayPeerId, peerOpts);
         this.peer.on('open', () => {
           if (this.destroyed) return;
           this._emitStatus('ready', `Sẵn sàng nhận từ xa (${this.roomId})`);
         });
+        this.peer.on('disconnected', () => {
+          if (!this.destroyed && this.peer && !this.peer.destroyed) {
+            setTimeout(() => {
+              try { this.peer.reconnect(); } catch (_) {}
+            }, 1500);
+          }
+        });
         this.peer.on('connection', (conn) => {
           this.conns.add(conn);
-          this._emitStatus('connected', `Đã kết nối điều khiển từ xa (${this.conns.size})`);
+          this._emitStatus('connected', `Đã kết nối máy BLV (${this.conns.size})`);
+          conn.on('open', () => {
+            try { conn.send({ type: 'request_state' }); } catch (_) {}
+          });
           conn.on('data', (msg) => {
             if (msg?.type === 'state' && msg.payload) {
               this._receiveState(msg.payload);
@@ -148,24 +179,55 @@ export class LiveSync {
             });
           } catch (_) {}
         });
-        this.peer.on('error', () => {
+        this.peer.on('error', (err) => {
           if (!this.destroyed) {
-            this._emitStatus('local', 'Đồng bộ nội bộ (Same-device)');
+            const code = err?.type || 'error';
+            if (code === 'unavailable-id') {
+              this._emitStatus('local', `Phòng ${this.roomId} đang mở ở tab khác`);
+            } else {
+              this._emitStatus('local', `Đang kết nối lại P2P (${code})...`);
+            }
           }
         });
       } else {
-        // Controller connects to Overlay Peer and auto-retries every 2.5s until Viewer opens
-        this.peer = new Peer(undefined, { debug: 0 });
+        // Controller connects to Overlay Peer and auto-recovers from iOS Safari background sleep
+        this.peer = new Peer(undefined, peerOpts);
         this.peer.on('open', () => {
           if (this.destroyed) return;
+          this._emitStatus('local', `Đang tìm màn hình khán giả (${this.roomId})...`);
           this._connectToOverlay(overlayPeerId);
           this._startRetryLoop(overlayPeerId);
         });
-        this.peer.on('error', () => {
-          if (!this.destroyed && this.conns.size === 0) {
-            this._emitStatus('local', `Đang chờ màn hình khán giả (${this.roomId})...`);
+        this.peer.on('disconnected', () => {
+          if (!this.destroyed && this.peer && !this.peer.destroyed) {
+            setTimeout(() => {
+              try { this.peer.reconnect(); } catch (_) {}
+            }, 1200);
           }
         });
+        this.peer.on('error', (err) => {
+          if (!this.destroyed && this.conns.size === 0) {
+            const code = err?.type || '';
+            this._emitStatus(
+              'local',
+              code === 'peer-unavailable'
+                ? `Chờ khán giả mở link (${this.roomId})...`
+                : `Đang thử nối P2P (${code})...`
+            );
+          }
+        });
+
+        this._onVisibility = () => {
+          if (document.visibilityState === 'visible' && !this.destroyed && this.peer && !this.peer.destroyed) {
+            if (this.peer.disconnected) {
+              try { this.peer.reconnect(); } catch (_) {}
+            }
+            if (this.conns.size === 0) {
+              setTimeout(() => this._connectToOverlay(overlayPeerId), 600);
+            }
+          }
+        };
+        document.addEventListener('visibilitychange', this._onVisibility);
       }
     } catch (_) {
       if (!this.destroyed) {
@@ -178,6 +240,10 @@ export class LiveSync {
     clearInterval(this.retryTimer);
     this.retryTimer = setInterval(() => {
       if (this.destroyed || !this.peer || this.peer.destroyed) return;
+      if (this.peer.disconnected) {
+        try { this.peer.reconnect(); } catch (_) {}
+        return;
+      }
       if (this.conns.size === 0) {
         this._connectToOverlay(overlayPeerId);
       }
@@ -185,7 +251,7 @@ export class LiveSync {
   }
 
   _connectToOverlay(overlayPeerId) {
-    if (!this.peer || this.destroyed || this.peer.destroyed) return;
+    if (!this.peer || this.destroyed || this.peer.destroyed || this.peer.disconnected) return;
     let conn;
     try {
       conn = this.peer.connect(overlayPeerId, { reliable: true });
@@ -194,7 +260,7 @@ export class LiveSync {
     }
     conn.on('open', () => {
       this.conns.add(conn);
-      this._emitStatus('connected', `Đã đồng bộ Overlay (${this.roomId})`);
+      this._emitStatus('connected', `Đã nối khán giả (${this.roomId})`);
       if (this.lastState) {
         conn.send({ type: 'state', payload: this.lastState });
       }
@@ -202,9 +268,15 @@ export class LiveSync {
         this._callOverlayWithStream(overlayPeerId);
       }
     });
+    conn.on('data', (msg) => {
+      if (msg?.type === 'request_state' && this.lastState && conn.open) {
+        try { conn.send({ type: 'state', payload: this.lastState }); } catch (_) {}
+        if (this.localStream) this._callOverlayWithStream(overlayPeerId);
+      }
+    });
     conn.on('close', () => {
       this.conns.delete(conn);
-      this._emitStatus('local', 'Overlay đã ngắt · Tự thử nối lại...');
+      this._emitStatus('local', 'Khán giả đã ngắt · Tự thử nối lại...');
     });
     conn.on('error', () => {
       this.conns.delete(conn);

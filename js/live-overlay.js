@@ -49,12 +49,14 @@ let ringChunks = []; // { blob, ts }
 const RING_MAX_MS = 14000;
 let currentFacingMode = 'environment';
 let currentZoom = 1.0;
+let cameraFitContain = true; // Default: uncropped full native FOV (fixes 1x appearing zoomed-in on iPhone!)
+let minNativeZoom = 1.0;
 
 async function applyCameraZoom(z) {
-  currentZoom = Math.max(1, Math.min(4, Number(z) || 1));
+  currentZoom = Math.max(minNativeZoom, Math.min(4, Number(z) || 1));
   if ($('cam-zoom-val')) $('cam-zoom-val').textContent = `${currentZoom.toFixed(1)}x`;
   if ($('cam-zoom-slider')) $('cam-zoom-slider').value = String(currentZoom);
-  document.querySelectorAll('.cam-z-btn').forEach((b) => {
+  document.querySelectorAll('.cam-z-btn[data-zoom]').forEach((b) => {
     b.classList.toggle('active', Math.abs(Number(b.dataset.zoom) - currentZoom) < 0.06);
   });
 
@@ -72,8 +74,9 @@ async function applyCameraZoom(z) {
 
   // Smooth digital zoom fallback (always works on iOS Safari)
   if (videoEl) {
+    videoEl.style.objectFit = cameraFitContain ? 'contain' : 'cover';
     const scaleX = currentFacingMode === 'user' ? -1 : 1;
-    const zScale = appliedNative ? 1 : currentZoom;
+    const zScale = appliedNative ? 1 : Math.max(1, currentZoom);
     videoEl.style.transform = `scale(${scaleX * zScale}, ${zScale})`;
   }
 }
@@ -351,19 +354,29 @@ async function initCleanCameraMode() {
       mediaStream.getTracks().forEach((t) => t.stop());
       mediaStream = null;
     }
-    const isPortrait = (forcedLayout || state.layout) === '9:16';
+    // Use natural uncropped 30fps wide sensor (forcing 60fps or portrait 1080x1920 crops iPhone FOV!)
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: currentFacingMode },
-        width: { ideal: isPortrait ? 1080 : 1920 },
-        height: { ideal: isPortrait ? 1920 : 1080 },
-        frameRate: { ideal: 60, max: 60 },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30 },
       },
       audio: true,
     });
     const videoEl = $('camera-bg');
     videoEl.srcObject = mediaStream;
     videoEl.hidden = false;
+
+    // Detect hardware ultra-wide (0.5x) if supported by the phone
+    try {
+      const caps = mediaStream.getVideoTracks()[0]?.getCapabilities?.();
+      if (caps && typeof caps.zoom === 'object' && caps.zoom.min < 1) {
+        minNativeZoom = Number(caps.zoom.min) || 0.5;
+        if ($('cam-zoom-slider')) $('cam-zoom-slider').min = String(minNativeZoom);
+      }
+    } catch (_) {}
+
     applyCameraZoom(currentZoom);
     sync.attachLocalStream(mediaStream);
 
@@ -411,6 +424,12 @@ const sync = new LiveSync({
   roomId,
   onState: (incoming) => render(incoming),
   onStatus: (st) => {
+    const camBadge = $('cam-p2p-badge');
+    if (camBadge && enableCamera) {
+      camBadge.classList.toggle('ok', st.mode === 'connected');
+      camBadge.textContent = st.mode === 'connected' ? '● Đã nối' : '● Chờ xem';
+      camBadge.title = st.text || '';
+    }
     const waitEl = $('viewer-wait');
     const waitTxt = $('viewer-wait-text');
     if (!waitEl || !isViewerMode) return;
@@ -634,8 +653,19 @@ function initCamBlvHud() {
     commitCamState();
   });
 
-  // Camera Zoom presets + slider + flip front/back
-  hud.querySelectorAll('.cam-z-btn').forEach((btn) => {
+  // Camera Zoom presets + slider + fit toggle (Góc rộng vs Đầy khung) + flip front/back
+  const fitBtn = $('cam-btn-fit');
+  if (fitBtn) {
+    fitBtn.classList.toggle('active', cameraFitContain);
+    fitBtn.textContent = cameraFitContain ? 'Góc rộng' : 'Đầy khung';
+    fitBtn.addEventListener('click', () => {
+      cameraFitContain = !cameraFitContain;
+      fitBtn.classList.toggle('active', cameraFitContain);
+      fitBtn.textContent = cameraFitContain ? 'Góc rộng' : 'Đầy khung';
+      applyCameraZoom(currentZoom);
+    });
+  }
+  hud.querySelectorAll('.cam-z-btn[data-zoom]').forEach((btn) => {
     btn.addEventListener('click', () => applyCameraZoom(Number(btn.dataset.zoom)));
   });
   $('cam-zoom-slider')?.addEventListener('input', (e) => applyCameraZoom(Number(e.target.value)));
