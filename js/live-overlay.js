@@ -369,12 +369,27 @@ async function initCleanCameraMode() {
       },
     });
     const videoEl = $('camera-bg');
-    videoEl.srcObject = mediaStream;
+    // Use a video-only MediaStream for local preview (prevents iOS Safari blanking/pausing local video during WebRTC audio+video call)
+    const vTrack = mediaStream.getVideoTracks()[0];
+    videoEl.srcObject = vTrack ? new MediaStream([vTrack]) : mediaStream;
+    videoEl.muted = true;
+    videoEl.playsInline = true;
     videoEl.hidden = false;
+    videoEl.play().catch(() => {});
+
+    // Keep local preview playing on iOS Safari if paused after backgrounding or WebRTC call setup
+    const ensureLocalPreviewPlaying = () => {
+      if (enableCamera && videoEl && videoEl.srcObject && videoEl.paused) {
+        videoEl.play().catch(() => {});
+      }
+    };
+    setInterval(ensureLocalPreviewPlaying, 2000);
+    document.addEventListener('visibilitychange', ensureLocalPreviewPlaying);
+    document.addEventListener('pointerdown', ensureLocalPreviewPlaying, { passive: true });
 
     // Detect hardware ultra-wide (0.5x) if supported by the phone
     try {
-      const caps = mediaStream.getVideoTracks()[0]?.getCapabilities?.();
+      const caps = vTrack?.getCapabilities?.();
       if (caps && typeof caps.zoom === 'object' && caps.zoom.min < 1) {
         minNativeZoom = Number(caps.zoom.min) || 0.5;
         if ($('cam-zoom-slider')) $('cam-zoom-slider').min = String(minNativeZoom);
@@ -384,8 +399,9 @@ async function initCleanCameraMode() {
     applyCameraZoom(currentZoom);
     sync.attachLocalStream(mediaStream);
 
-    // Lightweight 1.2Mbps / 2s ring buffer (avoids double-encoding lag on iOS Safari while streaming WebRTC)
-    if (typeof MediaRecorder !== 'undefined') {
+    // Note: Skip continuous background MediaRecorder on iOS Safari (known WebKit bug: MediaRecorder + WebRTC on same camera track causes severe lag and blank white local preview)
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (!isIOS && typeof MediaRecorder !== 'undefined') {
       try {
         if (mediaRecorder && mediaRecorder.state !== 'inactive') {
           mediaRecorder.stop();

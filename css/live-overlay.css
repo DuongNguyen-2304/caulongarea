@@ -1030,6 +1030,7 @@ body.layout-9-16 .replay-bug {
    BLV ON-CAMERA CONTROLS (ONLY shown when ?camera=1)
    Never rendered on clean viewer/OBS output.
    ========================================================= */
+html:has(body.has-cam-blv),
 body.has-cam-blv {
   background: #05070A !important;
 }
@@ -1050,7 +1051,7 @@ body.has-cam-blv .cam-p2p-badge {
   background: rgba(9, 11, 14, 0.86);
 }
 body.has-cam-blv .camera-bg {
-  will-change: transform;
+  background: #05070A;
 }
 
 .cam-blv-hud {
