@@ -180,7 +180,7 @@ function updateClocks() {
 
 function render(s) {
   state = s;
-  const layout = forcedLayout || s.layout || '16:9';
+  const layout = s.layout || forcedLayout || '16:9';
   const isPortrait = layout === '9:16';
   const hudStyle = resolveHudStyle(s, isPortrait);
   applyLayout(layout, hudStyle);
@@ -515,6 +515,10 @@ const sync = new LiveSync({
       return videoEl.play();
     };
 
+    // Unmute BEFORE attaching srcObject so Chrome/OBS with autoplay permission plays with sound immediately
+    videoEl.removeAttribute('muted');
+    videoEl.muted = false;
+    videoEl.volume = 1.0;
     videoEl.srcObject = remoteStream;
     videoEl.hidden = false;
     // Start rolling 14s Replay Ring Buffer on Viewer/OBS side (works even when BLV phone is iPhone!)
