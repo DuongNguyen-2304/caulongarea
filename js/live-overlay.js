@@ -42,12 +42,13 @@ let lastReplayTs = 0;
 let fxTimer = null;
 let replayTimer = null;
 
-// Ring buffer + Camera Zoom/Facing/Replay state
+// Clean Self-Contained Dual-Segment Replay Recorder (100% valid keyframe at t=0 -> ZERO pixel noise / datamoshing!)
 let mediaStream = null;
-let mediaRecorder = null;
-let ringInitChunk = null; // First MediaRecorder chunk holds container header (required for valid Blob after pruning!)
-let ringChunks = []; // { blob, ts }
-const RING_MAX_MS = 14000;
+let replaySourceStream = null;
+let activeRecA = null;
+let activeRecB = null;
+let recCycleTimer = null;
+let lastCleanReplayBlob = null; // Most recent 100% complete standalone WebM/MP4 clip
 let currentFacingMode = 'environment';
 let currentZoom = 1.0;
 let cameraFitContain = true; // Default: uncropped full native FOV (fixes 1x appearing zoomed-in on iPhone!)
@@ -93,47 +94,137 @@ function syncOrientationForLayout(layout) {
   }
 }
 
+function pickBestReplayMime() {
+  if (typeof MediaRecorder === 'undefined') return '';
+  const candidates = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm;codecs=h264',
+    'video/webm',
+    'video/mp4',
+  ];
+  return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+}
+
+function spawnCleanSegment(stream, durSec, onFinished) {
+  const vTracks = stream.getVideoTracks();
+  if (!vTracks.length || vTracks[0].readyState !== 'live') return null;
+  const recStream = new MediaStream([vTracks[0]]);
+  const mime = pickBestReplayMime();
+  let rec;
+  try {
+    rec = mime
+      ? new MediaRecorder(recStream, { mimeType: mime, videoBitsPerSecond: 2600000 })
+      : new MediaRecorder(recStream);
+  } catch (_) {
+    return null;
+  }
+
+  const chunks = [];
+  rec._startedAt = Date.now();
+  rec._chunks = chunks;
+  rec._mime = mime || 'video/webm';
+
+  rec.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+  };
+  rec.onstop = () => {
+    if (chunks.length > 0) {
+      const blob = new Blob(chunks, { type: rec._mime });
+      if (blob.size > 4000) {
+        lastCleanReplayBlob = blob;
+        if (onFinished) onFinished(blob);
+      }
+    }
+  };
+
+  try {
+    // No mid-stream slicing: produces one 100% clean, keyframe-anchored file on stop()
+    rec.start();
+    rec._stopTimeout = setTimeout(() => {
+      if (rec.state === 'recording') {
+        try { rec.stop(); } catch (_) {}
+      }
+    }, Math.max(4, durSec) * 1000);
+  } catch (_) {
+    return null;
+  }
+  return rec;
+}
+
+function stopAllReplayRecorders() {
+  clearInterval(recCycleTimer);
+  [activeRecA, activeRecB].forEach((r) => {
+    if (r) {
+      clearTimeout(r._stopTimeout);
+      if (r.state === 'recording') {
+        try { r.stop(); } catch (_) {}
+      }
+    }
+  });
+  activeRecA = null;
+  activeRecB = null;
+}
+
 function startRingRecorder(stream) {
   if (!stream || typeof MediaRecorder === 'undefined') return;
-  try {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-      mediaRecorder.stop();
+  stopAllReplayRecorders();
+  replaySourceStream = stream;
+  lastCleanReplayBlob = null;
+
+  const segSec = Math.max(5, Math.min(10, replayDurPref || 7));
+  const halfMs = Math.round((segSec * 1000) / 2);
+
+  // Staggered dual-segment recording: every half-cycle a brand new clean keyframe clip starts
+  let toggle = false;
+  const launchNext = () => {
+    if (!replaySourceStream) return;
+    if (!toggle) {
+      activeRecA = spawnCleanSegment(replaySourceStream, segSec);
+    } else {
+      activeRecB = spawnCleanSegment(replaySourceStream, segSec);
     }
-  } catch (_) {}
-  ringInitChunk = null;
-  ringChunks = [];
+    toggle = !toggle;
+  };
 
-  try {
-    const vTracks = stream.getVideoTracks();
-    if (!vTracks.length) return;
-    // Record video-only ring buffer for crisp silent slow-mo replay (zero audio echo)
-    const recStream = new MediaStream([vTracks[0]]);
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
-      ? 'video/webm;codecs=vp8'
-      : MediaRecorder.isTypeSupported('video/webm')
-        ? 'video/webm'
-        : MediaRecorder.isTypeSupported('video/mp4')
-          ? 'video/mp4'
-          : '';
-    mediaRecorder = mime
-      ? new MediaRecorder(recStream, { mimeType: mime, videoBitsPerSecond: 1400000 })
-      : new MediaRecorder(recStream);
+  launchNext();
+  recCycleTimer = setInterval(launchNext, halfMs);
+}
 
-    mediaRecorder.ondataavailable = (ev) => {
-      if (ev.data && ev.data.size > 0) {
-        const now = Date.now();
-        if (!ringInitChunk) {
-          ringInitChunk = ev.data;
-          return;
-        }
-        ringChunks.push({ blob: ev.data, ts: now });
-        while (ringChunks.length > 2 && now - ringChunks[0].ts > RING_MAX_MS) {
-          ringChunks.shift();
-        }
+function captureLatestCleanReplayBlob() {
+  return new Promise((resolve) => {
+    // Finalize the longest-running active clip (>= 2s) so Replay captures the exact moment just happened cleanly!
+    const now = Date.now();
+    const candidates = [activeRecA, activeRecB]
+      .filter((r) => r && r.state === 'recording' && now - r._startedAt >= 2000)
+      .sort((a, b) => a._startedAt - b._startedAt);
+
+    if (candidates.length > 0) {
+      const target = candidates[0];
+      clearTimeout(target._stopTimeout);
+      const prevOnStop = target.onstop;
+      let resolved = false;
+      const done = (blob) => {
+        if (resolved) return;
+        resolved = true;
+        resolve(blob || lastCleanReplayBlob);
+      };
+      target.onstop = () => {
+        if (prevOnStop) prevOnStop();
+        const blob = target._chunks.length ? new Blob(target._chunks, { type: target._mime }) : lastCleanReplayBlob;
+        done(blob);
+      };
+      setTimeout(() => done(lastCleanReplayBlob), 900);
+      try {
+        target.stop();
+      } catch (_) {
+        done(lastCleanReplayBlob);
       }
-    };
-    mediaRecorder.start(1000);
-  } catch (_) {}
+      return;
+    }
+
+    resolve(lastCleanReplayBlob);
+  });
 }
 
 async function applyCameraZoom(z) {
@@ -380,7 +471,7 @@ function showFxBanner(fx, s) {
   }, 3600);
 }
 
-function triggerReplayOverlay(rep) {
+async function triggerReplayOverlay(rep) {
   const stinger = $('replay-stinger');
   const bug = $('replay-bug');
   const livePill = $('live-pill');
@@ -396,16 +487,23 @@ function triggerReplayOverlay(rep) {
   livePill.hidden = true;
   bug.hidden = false;
 
-  if (ringInitChunk && ringChunks.length > 0) {
+  const blob = await captureLatestCleanReplayBlob();
+  if (blob && blob.size > 4000) {
     const replayVideo = $('replay-video');
-    const cutoff = Date.now() - Math.max(3, rep.durationSec || 7) * 1000;
-    const recent = ringChunks.filter((c) => c.ts >= cutoff).map((c) => c.blob);
-    const parts = [ringInitChunk, ...(recent.length ? recent : ringChunks.map((c) => c.blob))];
-    const blob = new Blob(parts, { type: ringInitChunk.type || 'video/webm' });
+    const camEl = $('camera-bg');
+    // Match live camera aspect ratio / object-fit so Replay NEVER stretches or crops differently!
+    if (camEl) {
+      replayVideo.style.objectFit = camEl.style.objectFit || 'contain';
+    }
     const url = URL.createObjectURL(blob);
     replayVideo.src = url;
+    replayVideo.muted = true;
+    replayVideo.playsInline = true;
     replayVideo.playbackRate = rep.speed || 0.6;
     replayVideo.hidden = false;
+    replayVideo.onloadedmetadata = () => {
+      replayVideo.playbackRate = rep.speed || 0.6;
+    };
     replayVideo.play().catch(() => {});
     replayVideo.onended = () => {
       URL.revokeObjectURL(url);
@@ -414,10 +512,10 @@ function triggerReplayOverlay(rep) {
   }
 
   clearTimeout(replayTimer);
-  const totalMs = Math.round(((rep.durationSec || 8) / (rep.speed || 0.6)) * 1000);
+  const totalMs = Math.round(((rep.durationSec || 7) / (rep.speed || 0.6)) * 1000) + 1200;
   replayTimer = setTimeout(() => {
     stopReplayOverlay();
-  }, Math.min(totalMs, 16000));
+  }, Math.min(totalMs, 18000));
 }
 
 function stopReplayOverlay() {

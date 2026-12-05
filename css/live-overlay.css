@@ -53,10 +53,11 @@ body.is-preview::after {
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
+  background: #05070A;
   z-index: 0;
 }
-.replay-video { z-index: 1; }
+.replay-video { z-index: 2; }
 
 .stage {
   position: fixed;
