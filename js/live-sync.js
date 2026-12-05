@@ -7,20 +7,26 @@ const STORAGE_PREFIX = 'shud_live_state_';
 export class LiveSync {
   /**
    * @param {Object} opts
-   * @param {'controller'|'overlay'} opts.role
+   * @param {'host'|'controller'|'overlay'} opts.role
+   *   - 'host': Camera BLV phone — owns fixed Peer ID `shud-host-${roomId}`, accepts unlimited viewers, pushes state + video stream.
+   *   - 'overlay': Clean Viewer / OBS — uses random Peer ID, connects to `shud-host-${roomId}` (and falls back to `shud-ctrl-${roomId}`), supports unlimited simultaneous viewers with ZERO unavailable-id collisions.
+   *   - 'controller': Live Studio (`live.html`) — owns `shud-ctrl-${roomId}` and also connects to `shud-host-${roomId}` if present.
    * @param {string} opts.roomId
+   * @param {boolean} [opts.localOnly] - true for same-page preview iframes so they NEVER steal PeerJS IDs.
    * @param {(state: Object) => void} [opts.onState]
    * @param {(status: { mode: string, peers: number, text: string }) => void} [opts.onStatus]
+   * @param {(stream: MediaStream) => void} [opts.onRemoteStream]
    */
-  constructor({ role, roomId, onState, onStatus, onRemoteStream }) {
+  constructor({ role, roomId, localOnly = false, onState, onStatus, onRemoteStream }) {
     this.role = role;
     this.roomId = (roomId || 'DEMO01').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    this.localOnly = !!localOnly;
     this.onState = onState || (() => {});
     this.onStatus = onStatus || (() => {});
     this.onRemoteStream = onRemoteStream || (() => {});
     this.lastState = null;
     this.localStream = null;
-    this.activeCall = null;
+    this.activeCalls = new Map(); // peerId -> MediaConnection
     this.retryTimer = null;
     this.bc = null;
     this.peer = null;
@@ -28,23 +34,36 @@ export class LiveSync {
     this.destroyed = false;
 
     this._initLocalSync();
-    this._initPeerSync();
+    if (!this.localOnly) {
+      this._initPeerSync();
+    } else {
+      this._emitStatus('local', 'Xem trước nội bộ');
+    }
   }
 
   attachLocalStream(stream) {
     this.localStream = stream;
-    if (this.role === 'controller' && this.conns.size > 0 && this.peer && !this.peer.destroyed) {
-      this._callOverlayWithStream(`shud-ov-${this.roomId}`);
+    if (this.role === 'host' && this.peer && !this.peer.destroyed) {
+      for (const conn of this.conns) {
+        if (conn.open && conn.peer) {
+          this._callPeerWithStream(conn.peer);
+        }
+      }
     }
   }
 
-  _callOverlayWithStream(overlayPeerId) {
-    if (!this.localStream || !this.peer || this.peer.destroyed) return;
+  _callPeerWithStream(remotePeerId) {
+    if (!this.localStream || !this.peer || this.peer.destroyed || !remotePeerId) return;
     try {
-      if (this.activeCall) {
-        try { this.activeCall.close(); } catch (_) {}
+      const prev = this.activeCalls.get(remotePeerId);
+      if (prev) {
+        try { prev.close(); } catch (_) {}
       }
-      this.activeCall = this.peer.call(overlayPeerId, this.localStream);
+      const call = this.peer.call(remotePeerId, this.localStream);
+      if (call) {
+        this.activeCalls.set(remotePeerId, call);
+        call.on('close', () => this.activeCalls.delete(remotePeerId));
+      }
     } catch (_) {}
   }
 
@@ -137,39 +156,99 @@ export class LiveSync {
         },
       };
 
-      const overlayPeerId = `shud-ov-${this.roomId}`;
+      const hostPeerId = `shud-host-${this.roomId}`;
+      const ctrlPeerId = `shud-ctrl-${this.roomId}`;
 
-      if (this.role === 'overlay') {
-        this.peer = new Peer(overlayPeerId, peerOpts);
+      if (this.role === 'host' || this.role === 'controller') {
+        const myId = this.role === 'host' ? hostPeerId : ctrlPeerId;
+        this.peer = new Peer(myId, peerOpts);
+
         this.peer.on('open', () => {
           if (this.destroyed) return;
-          this._emitStatus('ready', `Sẵn sàng nhận từ xa (${this.roomId})`);
+          this._emitStatus('ready', `Sẵn sàng phát (${this.roomId})`);
+        });
+
+        this.peer.on('disconnected', () => {
+          if (!this.destroyed && this.peer && !this.peer.destroyed) {
+            setTimeout(() => {
+              try { this.peer.reconnect(); } catch (_) {}
+            }, 1200);
+          }
+        });
+
+        this.peer.on('connection', (conn) => {
+          this.conns.add(conn);
+          const notifyConnected = () => {
+            this._emitStatus('connected', `Đã nối ${this.conns.size} màn hình (${this.roomId})`);
+            if (this.lastState && conn.open) {
+              try { conn.send({ type: 'state', payload: this.lastState }); } catch (_) {}
+            }
+            if (this.role === 'host' && this.localStream && conn.peer) {
+              this._callPeerWithStream(conn.peer);
+            }
+          };
+          if (conn.open) {
+            notifyConnected();
+          } else {
+            conn.on('open', notifyConnected);
+          }
+          conn.on('data', (msg) => {
+            if (msg?.type === 'state' && msg.payload) {
+              this._receiveState(msg.payload);
+            } else if (msg?.type === 'request_state' && conn.open) {
+              if (this.lastState) {
+                try { conn.send({ type: 'state', payload: this.lastState }); } catch (_) {}
+              }
+              if (this.role === 'host' && this.localStream && conn.peer) {
+                this._callPeerWithStream(conn.peer);
+              }
+            }
+          });
+          conn.on('close', () => {
+            this.conns.delete(conn);
+            const c = this.activeCalls.get(conn.peer);
+            if (c) {
+              try { c.close(); } catch (_) {}
+              this.activeCalls.delete(conn.peer);
+            }
+            this._emitStatus(
+              this.conns.size > 0 ? 'connected' : 'ready',
+              this.conns.size > 0 ? `Đã nối ${this.conns.size} màn hình` : `Chờ khán giả (${this.roomId})`
+            );
+          });
+        });
+
+        this.peer.on('error', (err) => {
+          if (this.destroyed) return;
+          const code = err?.type || 'error';
+          this._emitStatus('local', `Đang chờ P2P (${code})`);
+        });
+
+        this._onVisibility = () => {
+          if (document.visibilityState === 'visible' && !this.destroyed && this.peer && !this.peer.destroyed) {
+            if (this.peer.disconnected) {
+              try { this.peer.reconnect(); } catch (_) {}
+            }
+          }
+        };
+        document.addEventListener('visibilitychange', this._onVisibility);
+      } else {
+        // VIEWER ('overlay'): random unique Peer ID -> connects to Host (`shud-host-${roomId}`) or Studio (`shud-ctrl-${roomId}`)
+        // Supports unlimited simultaneous viewers with ZERO `unavailable-id` errors!
+        this.peer = new Peer(undefined, peerOpts);
+        this.peer.on('open', () => {
+          if (this.destroyed) return;
+          this._emitStatus('local', `Đang tìm máy BLV (${this.roomId})...`);
+          this._connectViewerTo(hostPeerId);
+          this._connectViewerTo(ctrlPeerId);
+          this._startViewerRetryLoop(hostPeerId, ctrlPeerId);
         });
         this.peer.on('disconnected', () => {
           if (!this.destroyed && this.peer && !this.peer.destroyed) {
             setTimeout(() => {
               try { this.peer.reconnect(); } catch (_) {}
-            }, 1500);
+            }, 1200);
           }
-        });
-        this.peer.on('connection', (conn) => {
-          this.conns.add(conn);
-          this._emitStatus('connected', `Đã kết nối máy BLV (${this.conns.size})`);
-          conn.on('open', () => {
-            try { conn.send({ type: 'request_state' }); } catch (_) {}
-          });
-          conn.on('data', (msg) => {
-            if (msg?.type === 'state' && msg.payload) {
-              this._receiveState(msg.payload);
-            }
-          });
-          conn.on('close', () => {
-            this.conns.delete(conn);
-            this._emitStatus(
-              this.conns.size > 0 ? 'connected' : 'ready',
-              this.conns.size > 0 ? `Đã kết nối (${this.conns.size})` : `Chờ kết nối (${this.roomId})`
-            );
-          });
         });
         this.peer.on('call', (call) => {
           try {
@@ -180,54 +259,16 @@ export class LiveSync {
           } catch (_) {}
         });
         this.peer.on('error', (err) => {
-          if (!this.destroyed) {
-            const code = err?.type || 'error';
-            if (code === 'unavailable-id') {
-              this._emitStatus('local', `Phòng ${this.roomId} đang mở ở tab khác`);
-            } else {
-              this._emitStatus('local', `Đang kết nối lại P2P (${code})...`);
-            }
-          }
-        });
-      } else {
-        // Controller connects to Overlay Peer and auto-recovers from iOS Safari background sleep
-        this.peer = new Peer(undefined, peerOpts);
-        this.peer.on('open', () => {
-          if (this.destroyed) return;
-          this._emitStatus('local', `Đang tìm màn hình khán giả (${this.roomId})...`);
-          this._connectToOverlay(overlayPeerId);
-          this._startRetryLoop(overlayPeerId);
-        });
-        this.peer.on('disconnected', () => {
-          if (!this.destroyed && this.peer && !this.peer.destroyed) {
-            setTimeout(() => {
-              try { this.peer.reconnect(); } catch (_) {}
-            }, 1200);
-          }
-        });
-        this.peer.on('error', (err) => {
           if (!this.destroyed && this.conns.size === 0) {
             const code = err?.type || '';
             this._emitStatus(
               'local',
               code === 'peer-unavailable'
-                ? `Chờ khán giả mở link (${this.roomId})...`
-                : `Đang thử nối P2P (${code})...`
+                ? `Đang chờ máy BLV mở Camera (${this.roomId})...`
+                : `Đang thử nối lại (${code})...`
             );
           }
         });
-
-        this._onVisibility = () => {
-          if (document.visibilityState === 'visible' && !this.destroyed && this.peer && !this.peer.destroyed) {
-            if (this.peer.disconnected) {
-              try { this.peer.reconnect(); } catch (_) {}
-            }
-            if (this.conns.size === 0) {
-              setTimeout(() => this._connectToOverlay(overlayPeerId), 600);
-            }
-          }
-        };
-        document.addEventListener('visibilitychange', this._onVisibility);
       }
     } catch (_) {
       if (!this.destroyed) {
@@ -236,7 +277,7 @@ export class LiveSync {
     }
   }
 
-  _startRetryLoop(overlayPeerId) {
+  _startViewerRetryLoop(hostPeerId, ctrlPeerId) {
     clearInterval(this.retryTimer);
     this.retryTimer = setInterval(() => {
       if (this.destroyed || !this.peer || this.peer.destroyed) return;
@@ -245,38 +286,38 @@ export class LiveSync {
         return;
       }
       if (this.conns.size === 0) {
-        this._connectToOverlay(overlayPeerId);
+        this._connectViewerTo(hostPeerId);
+        this._connectViewerTo(ctrlPeerId);
       }
-    }, 2800);
+    }, 2600);
   }
 
-  _connectToOverlay(overlayPeerId) {
+  _connectViewerTo(targetPeerId) {
     if (!this.peer || this.destroyed || this.peer.destroyed || this.peer.disconnected) return;
+    for (const existing of this.conns) {
+      if (existing.peer === targetPeerId && existing.open) return;
+    }
     let conn;
     try {
-      conn = this.peer.connect(overlayPeerId, { reliable: true });
+      conn = this.peer.connect(targetPeerId, { reliable: true });
     } catch (_) {
       return;
     }
     conn.on('open', () => {
       this.conns.add(conn);
-      this._emitStatus('connected', `Đã nối khán giả (${this.roomId})`);
-      if (this.lastState) {
-        conn.send({ type: 'state', payload: this.lastState });
-      }
-      if (this.localStream) {
-        this._callOverlayWithStream(overlayPeerId);
-      }
+      this._emitStatus('connected', `Đã kết nối phòng ${this.roomId}`);
+      try { conn.send({ type: 'request_state' }); } catch (_) {}
     });
     conn.on('data', (msg) => {
-      if (msg?.type === 'request_state' && this.lastState && conn.open) {
-        try { conn.send({ type: 'state', payload: this.lastState }); } catch (_) {}
-        if (this.localStream) this._callOverlayWithStream(overlayPeerId);
+      if (msg?.type === 'state' && msg.payload) {
+        this._receiveState(msg.payload);
       }
     });
     conn.on('close', () => {
       this.conns.delete(conn);
-      this._emitStatus('local', 'Khán giả đã ngắt · Tự thử nối lại...');
+      if (this.conns.size === 0) {
+        this._emitStatus('local', `Mất kết nối máy BLV · Đang tự nối lại (${this.roomId})...`);
+      }
     });
     conn.on('error', () => {
       this.conns.delete(conn);
@@ -284,8 +325,12 @@ export class LiveSync {
   }
 
   reconnect() {
-    if (this.role === 'controller' && this.peer && !this.peer.destroyed) {
-      this._connectToOverlay(`shud-ov-${this.roomId}`);
+    if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+      try { this.peer.reconnect(); } catch (_) {}
+    }
+    if (this.role === 'overlay') {
+      this._connectViewerTo(`shud-host-${this.roomId}`);
+      this._connectViewerTo(`shud-ctrl-${this.roomId}`);
     }
   }
 
@@ -311,9 +356,13 @@ export class LiveSync {
   destroy() {
     this.destroyed = true;
     clearInterval(this.retryTimer);
-    if (this.activeCall) {
-      try { this.activeCall.close(); } catch (_) {}
+    if (this._onVisibility) {
+      document.removeEventListener('visibilitychange', this._onVisibility);
     }
+    for (const call of this.activeCalls.values()) {
+      try { call.close(); } catch (_) {}
+    }
+    this.activeCalls.clear();
     window.removeEventListener('storage', this._onStorageEvent);
     if (this.bc) {
       try { this.bc.close(); } catch (_) {}

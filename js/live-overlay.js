@@ -420,9 +420,18 @@ window.addEventListener('message', (ev) => {
 setInterval(updateClocks, 1000);
 
 const sync = new LiveSync({
-  role: enableCamera ? 'controller' : 'overlay',
+  role: enableCamera ? 'host' : 'overlay',
   roomId,
-  onState: (incoming) => render(incoming),
+  localOnly: isPreview,
+  onState: (incoming) => {
+    render(incoming);
+    if (isViewerMode && $('viewer-wait') && !enableCamera) {
+      const waitTxt = $('viewer-wait-text');
+      if (waitTxt && $('camera-bg')?.hidden) {
+        waitTxt.textContent = `Đã đồng bộ tỷ số (${roomId}) · Đang nhận hình ảnh...`;
+      }
+    }
+  },
   onStatus: (st) => {
     const camBadge = $('cam-p2p-badge');
     if (camBadge && enableCamera) {
