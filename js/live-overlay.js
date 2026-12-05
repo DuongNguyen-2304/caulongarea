@@ -354,7 +354,7 @@ async function initCleanCameraMode() {
       mediaStream.getTracks().forEach((t) => t.stop());
       mediaStream = null;
     }
-    // Smooth 720p@30fps wide sensor: crisp HD for WebRTC + zero thermal lag on iOS Safari
+    // Smooth 720p@30fps wide sensor + clear voice audio for WebRTC
     mediaStream = await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: currentFacingMode },
@@ -362,7 +362,11 @@ async function initCleanCameraMode() {
         height: { ideal: 720 },
         frameRate: { ideal: 30, max: 30 },
       },
-      audio: true,
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
     });
     const videoEl = $('camera-bg');
     videoEl.srcObject = mediaStream;
@@ -457,24 +461,44 @@ const sync = new LiveSync({
   },
   onRemoteStream: (remoteStream) => {
     const videoEl = $('camera-bg');
-    if (videoEl) {
-      videoEl.srcObject = remoteStream;
-      videoEl.muted = true;
-      videoEl.hidden = false;
-      videoEl.play().catch(() => {});
-    }
-    if ($('viewer-wait')) $('viewer-wait').hidden = true;
     const unmuteBtn = $('viewer-unmute');
-    if (unmuteBtn && isViewerMode) {
-      unmuteBtn.hidden = false;
-      unmuteBtn.onclick = () => {
-        if (videoEl) {
-          videoEl.muted = false;
-          videoEl.play().catch(() => {});
+    if ($('viewer-wait')) $('viewer-wait').hidden = true;
+    if (!videoEl) return;
+
+    const enableSound = () => {
+      videoEl.removeAttribute('muted');
+      videoEl.muted = false;
+      videoEl.volume = 1.0;
+      return videoEl.play();
+    };
+
+    videoEl.srcObject = remoteStream;
+    videoEl.hidden = false;
+
+    // Try playing WITH sound first (works immediately in OBS & when user already interacted)
+    enableSound()
+      .then(() => {
+        if (unmuteBtn) unmuteBtn.hidden = true;
+      })
+      .catch(() => {
+        // Browser blocked unmuted autoplay -> start muted so video never stalls, and unmute on first tap/click anywhere
+        videoEl.muted = true;
+        videoEl.play().catch(() => {});
+        if (unmuteBtn) {
+          unmuteBtn.hidden = false;
+          unmuteBtn.textContent = '🔊 Bấm để bật tiếng';
+          const unlock = () => {
+            enableSound()
+              .then(() => {
+                unmuteBtn.hidden = true;
+                document.removeEventListener('pointerdown', unlock);
+              })
+              .catch(() => {});
+          };
+          unmuteBtn.onclick = unlock;
+          document.addEventListener('pointerdown', unlock, { passive: true });
         }
-        unmuteBtn.hidden = true;
-      };
-    }
+      });
   },
 });
 
