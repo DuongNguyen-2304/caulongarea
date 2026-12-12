@@ -40,19 +40,81 @@ const SPEED_WINDOW = 0.5;        // s: displacement over this window, centred on
  * snaps[f]: {t, players: [{pos, seen}], dist: [m]}; rallies: [{start, end, limit?}] in frames. Returns the summary per
  * player + rally. Speeds above maxSpeed are tracker jumps, not sprints: dropped, not capped (a cap makes them the peak).
  */
-export function playerMetrics(snaps, rallies, fps, maxSpeed = 7) {
+export function playerMetrics(snaps, rallies, fps, maxSpeed = 7, cfg = null) {
   const N = snaps.length, nP = snaps[0]?.players.length ?? 0, h = Math.max(1, Math.round((SPEED_WINDOW / 2) * fps));
-  const spans = (rallies || []).map(r => ({ start: r.start, end: Math.min(r.limit ?? r.end, N - 1) }));
+  // Use r.end (shuttle dead) instead of r.limit (next serve setup) so between-point walking is never counted in RALLY
+  const spans = (rallies || []).map(r => ({ start: r.start, end: Math.min(r.end, N - 1) }));
   for (const s of snaps) { s.spd = new Array(nP).fill(null); s.top = new Array(nP).fill(null); s.rallyM = new Array(nP).fill(null); }
+
+  const live = spans.length && N > 0 ? new Uint8Array(N) : null;
+  if (live) for (const sp of spans) for (let f = Math.max(0, sp.start); f <= Math.min(N - 1, sp.end); f++) live[f] = 1;
+
+  // When shuttle rallies are available, recompute MOVE & STA strictly during live rally frames (ignoring pre-match / inter-rally walks / outro cuts)
+  if (live) {
+    const deadband = cfg?.stats?.deadbandM ?? 0.22;
+    const stStart = cfg?.stamina?.start ?? 100, stDrain = cfg?.stamina?.drainPerMeter ?? 0.25, stMin = cfg?.stamina?.min ?? 5;
+    for (let i = 0; i < nP; i++) {
+      let dist = 0, sta = stStart, anchor = null, wasLive = false;
+      for (let f = 0; f < N; f++) {
+        const p = snaps[f].players[i], t = snaps[f].t;
+        if (live[f]) {
+          if (!wasLive) anchor = null; // break inter-rally walking jump cleanly when a new rally begins
+          if (p?.seen && p.pos) {
+            if (!anchor) {
+              anchor = { pos: [...p.pos], t };
+            } else {
+              const step = Math.hypot(p.pos[0] - anchor.pos[0], p.pos[1] - anchor.pos[1]);
+              if (step >= deadband) {
+                const dt = Math.max(t - anchor.t, 1e-3);
+                if (step / dt <= maxSpeed) {
+                  dist += step;
+                  sta = Math.max(stMin, sta - stDrain * step);
+                }
+                anchor = { pos: [...p.pos], t };
+              }
+            }
+          }
+          wasLive = true;
+        } else {
+          if (wasLive && f > 0) {
+            // light between-rally stamina recovery (~0.35 pts/s during rest), never above starting value
+            const dtIdle = Math.max(0, t - snaps[f - 1].t);
+            sta = Math.min(stStart, sta + 0.35 * dtIdle);
+          }
+          anchor = null;
+          wasLive = false;
+        }
+        if (snaps[f].dist) snaps[f].dist[i] = dist;
+        if (snaps[f].sta) snaps[f].sta[i] = sta;
+        if (snaps[f].staFrac) snaps[f].staFrac[i] = stStart ? sta / stStart : 0;
+      }
+    }
+  }
+
   const players = [];
+  const winLen = N >= 6 ? Math.max(3, Math.round(0.25 * fps)) : 1;
+  const maxMissingAge = Math.max(2, Math.round(0.25 * fps));
   for (let i = 0; i < nP; i++) {
-    let held = null, top = 0, seen = 0;
+    let held = null, top = 0, seen = 0, lastValid = -999;
+    const recentV = [];
     for (let f = 0; f < N; f++) {
       const a = snaps[Math.max(0, f - h)], b = snaps[Math.min(N - 1, f + h)], pa = a.players[i], pb = b.players[i];
       if (snaps[f].players[i].seen) seen++;
       if (pa.seen && pb.seen && pa.pos && pb.pos && b.t > a.t) {
         const v = Math.hypot(pb.pos[0] - pa.pos[0], pb.pos[1] - pa.pos[1]) / (b.t - a.t);
-        if (v <= maxSpeed) { held = v; top = Math.max(top, v); }
+        if (v <= maxSpeed) {
+          held = v;
+          lastValid = f;
+          recentV.push(v);
+          if (recentV.length > winLen) recentV.shift();
+          // Require sustained burst inside live rally frames (when rallies exist) so 1-frame spikes & warm-up jogging don't inflate TOP
+          if (!live || live[f]) {
+            const sustained = recentV.length >= winLen ? Math.min(...recentV) : (N < 6 ? v : 0);
+            if (sustained > 0) top = Math.max(top, sustained);
+          }
+        }
+      } else if (held != null && f - lastValid > maxMissingAge) {
+        held = held * 0.65 < 0.15 ? 0 : held * 0.65;
       }
       snaps[f].spd[i] = held; snaps[f].top[i] = held === null ? null : top;
     }
@@ -67,13 +129,16 @@ export function playerMetrics(snaps, rallies, fps, maxSpeed = 7) {
         snaps[f].rallyM[i] = Math.max(0, snaps[stop].dist[i] - snaps[spans[k].start].dist[i]);
       }
     }
-    const dur = N > 1 ? snaps[N - 1].t - snaps[0].t : 0, dist = snaps[N - 1]?.dist[i] ?? 0;
+    const dur = spans.length
+      ? spans.reduce((sum, sp) => sum + Math.max(0, snaps[sp.end].t - snaps[sp.start].t), 0)
+      : (N > 1 ? snaps[N - 1].t - snaps[0].t : 0);
+    const dist = N ? (snaps[N - 1]?.dist?.[i] ?? 0) : 0;
     players.push({ distance: dist, avg: dur > 0 ? dist / dur : 0, top, seen: N ? seen / N : 0 });
   }
   const perRally = spans.map(sp => players.map((_, i) => {
-    let top = 0;
-    for (let f = sp.start; f <= sp.end; f++) top = Math.max(top, snaps[f].spd[i] ?? 0);
-    return { distance: snaps[sp.end].dist[i] - snaps[sp.start].dist[i], top };
+    let rTop = 0;
+    for (let f = sp.start; f <= sp.end; f++) rTop = Math.max(rTop, snaps[f].spd[i] ?? 0);
+    return { distance: Math.max(0, (snaps[sp.end].dist?.[i] ?? 0) - (snaps[sp.start].dist?.[i] ?? 0)), top: rTop };
   }));
   return { players, perRally, spans };
 }

@@ -351,8 +351,9 @@ export class HudRenderer {
   // ---------------------------------------------------------------- top HUD
   topHud(ctx, sh, preview) {
     const s = this.s * this.scaleOf('topHud');
+    const pausedBetween = !!(sh && !sh.live && sh.idleSecs > 1.8 && sh.rallyTime != null);
     const panels = [
-      { label: 'RALLY TIME', value: sh?.rallyTime != null ? fmtTime(sh.rallyTime) : '--:--.--', unit: '', live: sh?.live },
+      { label: 'RALLY TIME', value: sh?.rallyTime != null ? fmtTime(sh.rallyTime) : '--:--.--', unit: '', live: sh?.live, note: pausedBetween ? 'LAST' : '' },
       { label: 'RALLY COUNT', value: sh?.rallyCount != null ? String(sh.rallyCount) : '--', unit: 'SHOT' },
       { label: 'SHOT SPEED', value: sh?.lastSpeed != null ? String(sh.lastSpeed) : '--', unit: sh?.lastSpeed != null ? `KM/H · ${this.rankOf(sh.lastSpeed).rank}` : 'KM/H', note: 'EST.' },
     ];
@@ -540,18 +541,43 @@ export class HudRenderer {
     ctx.restore();
   }
 
-  // ---------------------------------------------------------------- shuttle: faint circle + speed badge (no trail: gaps
-  // and interpolated jumps drew long straight lines that looked nothing like the flight; the LOCK ON brackets + label
-  // were in the way)
+  // ---------------------------------------------------------------- shuttle: high-contrast reticle + tapered comet trail + speed badge
   shuttle(ctx, sh, badge) {
     const s = this.s;
-    if (sh.pos && this.cfg.render.shuttleMark !== false) {
-      const [x, y] = sh.pos;
-      ctx.save();
-      ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.strokeStyle = rgba(this.th.accent, 0.45);
-      ctx.lineWidth = Math.max(1.5 * s, 1);
-      ctx.beginPath(); ctx.arc(x, y, 13 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore();
+    if (this.cfg.render.shuttleMark !== false) {
+      if (sh.trail?.length >= 2) {
+        ctx.save();
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        const pts = sh.trail, n = pts.length - 1;
+        for (let k = 0; k < n; k++) {
+          const t = (k + 1) / n;
+          const [x0, y0] = pts[k], [x1, y1] = pts[k + 1];
+          if (t > 0.55) {
+            ctx.strokeStyle = `rgba(${DARK},${(0.42 * t).toFixed(2)})`;
+            ctx.lineWidth = Math.max((1.8 + 3.4 * t) * s, 2);
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+          }
+          ctx.strokeStyle = rgba(this.th.accent, +(0.12 + 0.62 * t * t).toFixed(2));
+          ctx.lineWidth = Math.max((1.0 + 2.6 * t) * s, 1.2);
+          ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      if (sh.pos) {
+        const [x, y] = sh.pos, r = 14 * s;
+        ctx.save();
+        // Outer dark halo ensures clear visibility on white net tape and bright YONEX banners in 4K
+        ctx.strokeStyle = `rgba(${DARK},0.72)`;
+        ctx.lineWidth = Math.max(4.0 * s, 2.5);
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+        // Crisp glowing neon ring
+        ctx.fillStyle = rgba(this.th.accent, 0.14);
+        ctx.strokeStyle = this.th.accent;
+        ctx.lineWidth = Math.max(2.2 * s, 1.5);
+        ctx.shadowColor = this.th.accent; ctx.shadowBlur = 10 * s * this.th.glow;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
     }
     if (badge && sh.speedLabel?.at) this.speedBadge(ctx, sh.speedLabel, sh.speedLabel.at);
   }
@@ -627,19 +653,27 @@ export class HudRenderer {
   // ---------------------------------------------------------------- speed badge: rank + km/h, pops in after a hit,
   // stays for cfg.render.badge.secs and fades. at = hit point (video px, mode 'hit': next to it, with a leader line);
   // no at = mode 'fixed': the 'speedBadge' panel spot (output px, placed in the step-4 layout editor)
-  speedBadge(ctx, { speed, age }, at = null) {
-    const rk = this.rankOf(speed), secs = this.cfg.render.badge?.secs ?? 0.7;
+  speedBadge(ctx, { speed, age, smash = false, netFault = false, shotType = null }, at = null) {
+    const isNet = !!netFault || shotType === 'NET';
+    const rk = isNet
+      ? { rank: 'NET', name: 'LỖI LƯỚI (NET FAULT)', color: LOW }
+      : {
+          ...this.rankOf(speed),
+          name: (smash || shotType === 'SMASH') ? 'CÚ ĐẬP (SMASH)' : (shotType === 'CLEAR' ? 'PHÔNG CẦU (CLEAR)' : this.rankOf(speed).name),
+        };
+    const secs = this.cfg.render.badge?.secs ?? 0.7;
     const a = Math.max(0, 1 - Math.max(0, age - secs) / BADGE_FADE);
     if (a <= 0) return;
     const pop = age < 0.15 ? 1 + (1 - age / 0.15) * 0.2 : 1;
     const s = at ? this.s : this.s * this.scaleOf('speedBadge'), h = BADGE_H * s;
-    const num = String(speed), skew = 8 * s, rb = 44 * s, pad = 10 * s, gap = 6 * s, spacing = `${s}px`;
+    const num = isNet ? 'NET' : String(speed), unitTxt = isNet ? 'FAULT' : 'KM/H EST';
+    const skew = 8 * s, rb = 44 * s, pad = 10 * s, gap = 6 * s, spacing = `${s}px`;
     const fNum = font(38 * s, FONT_DISPLAY), fSmall = font(13 * s, FONT_DISPLAY);
     let bx, by;
     ctx.save();
     ctx.font = fNum; const tw = ctx.measureText(num).width;
     ctx.font = fSmall; ctx.letterSpacing = spacing;
-    const w = rb + pad + Math.max(tw + gap + ctx.measureText('KM/H EST').width, ctx.measureText(rk.name).width) + pad + (this.angled ? skew : 0);
+    const w = rb + pad + Math.max(tw + gap + ctx.measureText(unitTxt).width, ctx.measureText(rk.name).width) + pad + (this.angled ? skew : 0);
     ctx.letterSpacing = '0px';
     ctx.globalAlpha = a;
     if (at) {
@@ -676,7 +710,7 @@ export class HudRenderer {
     const tx = rb + pad;
     ctx.font = fNum; ctx.fillStyle = this.th.text; ctx.fillText(num, tx, 31 * s);
     ctx.font = fSmall; ctx.letterSpacing = spacing;
-    ctx.fillStyle = rk.color; ctx.fillText('KM/H EST', tx + tw + gap, 30 * s);
+    ctx.fillStyle = rk.color; ctx.fillText(unitTxt, tx + tw + gap, 30 * s);
     ctx.fillText(rk.name, tx, 44 * s);
     ctx.restore();
   }

@@ -454,8 +454,9 @@ export class Court {
 
   /**
    * Image polygon (convex hull) of the air above this court: floor + margin, lifted up to `height` m.
+   * Defaults to 6.8 m (realistic playable lob ceiling so wide/oblique courts still zoom tightly in TrackNet).
    */
-  airPolygon(height = 10, margin = null) {
+  airPolygon(height = 6.8, margin = null) {
     const ms = this.marginSides ?? (margin ?? 1.5);
     const me = this.marginEnds ?? (margin ?? 1.5);
     const floor = [[-ms, -me], [this.W + ms, -me], [this.W + ms, this.L + me], [-ms, this.L + me]];

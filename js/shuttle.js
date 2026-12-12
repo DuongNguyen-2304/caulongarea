@@ -30,45 +30,61 @@ export class ShuttleTracker {
     this.ctx = this.canvas.getContext('2d', { willReadFrequently: true });
     this.plane = TN_W * TN_H;
     this.input = new Float32Array(3 * (TN_SEQ + 1) * this.plane);
+    this.tiles = [{ crop: null, mask: null, input: this.input }];
     this.queue = [];          // frame indices waiting
     this.n = 0;
     this.crop = null;
   }
 
-  /** Median background from sample frames (canvases), aligned to the zoomed court crop when set. */
+  /** Median background from sample frames (canvases), aligned to the zoomed court crop(s) when set. */
   setBackground(canvases, fullW = 0, fullH = 0) {
     const P = this.plane, n = canvases.length, vals = new Uint8Array(n);
-    const crop = this.crop;
-    const datas = canvases.map(c => {
-      if (crop && fullW > 0 && fullH > 0) {
-        const sx = (crop[0] * c.width) / fullW, sy = (crop[1] * c.height) / fullH;
-        const sw = (crop[2] * c.width) / fullW, sh = (crop[3] * c.height) / fullH;
-        this.ctx.drawImage(c, sx, sy, sw, sh, 0, 0, TN_W, TN_H);
-      } else {
-        this.ctx.drawImage(c, 0, 0, TN_W, TN_H);
+    const tiles = this.tiles?.length ? this.tiles : [{ crop: this.crop, mask: this.mask, input: this.input }];
+    for (const tile of tiles) {
+      const crop = tile.crop;
+      const datas = canvases.map(c => {
+        if (crop && fullW > 0 && fullH > 0) {
+          const sx = (crop[0] * c.width) / fullW, sy = (crop[1] * c.height) / fullH;
+          const sw = (crop[2] * c.width) / fullW, sh = (crop[3] * c.height) / fullH;
+          this.ctx.drawImage(c, sx, sy, sw, sh, 0, 0, TN_W, TN_H);
+        } else {
+          this.ctx.drawImage(c, 0, 0, TN_W, TN_H);
+        }
+        return this.ctx.getImageData(0, 0, TN_W, TN_H).data;
+      });
+      for (let p = 0; p < P; p++) for (let ch = 0; ch < 3; ch++) {
+        for (let k = 0; k < n; k++) vals[k] = datas[k][p * 4 + ch];
+        vals.sort();
+        tile.input[ch * P + p] = vals[n >> 1] / 255;
       }
-      return this.ctx.getImageData(0, 0, TN_W, TN_H).data;
-    });
-    for (let p = 0; p < P; p++) for (let ch = 0; ch < 3; ch++) {
-      for (let k = 0; k < n; k++) vals[k] = datas[k][p * 4 + ch];
-      vals.sort();
-      this.input[ch * P + p] = vals[n >> 1] / 255;
     }
   }
 
-  /** Only accept shuttles inside this image polygon (full-res px), e.g. Court.airPolygon(); also zooms inference crop. */
+  /** Only accept shuttles inside this image polygon (full-res px), e.g. Court.airPolygon(); splits wide 1080p/4K courts into 2 overlapping zoomed tiles. */
   setRegion(poly, W, H) {
     this.crop = computeAirCrop(poly, W, H);
     this.mask = regionMask(poly, W, H, this.crop);
+    const crops = computeAirTiles(poly, W, H);
+    if (crops.length > 1) {
+      this.tiles = crops.map((c, idx) => ({
+        crop: c,
+        mask: regionMask(poly, W, H, c),
+        input: idx === 0 ? this.input : new Float32Array(3 * (TN_SEQ + 1) * this.plane),
+      }));
+    } else {
+      this.tiles = [{ crop: this.crop, mask: this.mask, input: this.input }];
+    }
   }
 
-  /** Add a frame; returns [{frame, pos:[x,y]|null, cands:[[x,y,area],…]}] (full-res px) when a batch of 8 is complete. */
+  /** Add a frame; returns [{frame, pos:[x,y]|null, cands:[[x,y,strength],…]}] (full-res px) when a batch of 8 is complete. */
   async push(source, frameIndex, W, H) {
     const P = this.plane, slot = this.queue.length, off = 3 * (slot + 1) * P;
-    const [rx, ry, rw, rh] = this.crop || [0, 0, source.width || W, source.height || H];
-    this.ctx.drawImage(source, rx, ry, rw, rh, 0, 0, TN_W, TN_H);
-    const d = this.ctx.getImageData(0, 0, TN_W, TN_H).data, inp = this.input;
-    for (let p = 0, j = 0; p < P; p++, j += 4) { inp[off + p] = d[j] / 255; inp[off + P + p] = d[j + 1] / 255; inp[off + 2 * P + p] = d[j + 2] / 255; }
+    for (const tile of this.tiles) {
+      const [rx, ry, rw, rh] = tile.crop || [0, 0, source.width || W, source.height || H];
+      this.ctx.drawImage(source, rx, ry, rw, rh, 0, 0, TN_W, TN_H);
+      const d = this.ctx.getImageData(0, 0, TN_W, TN_H).data, inp = tile.input;
+      for (let p = 0, j = 0; p < P; p++, j += 4) { inp[off + p] = d[j] / 255; inp[off + P + p] = d[j + 1] / 255; inp[off + 2 * P + p] = d[j + 2] / 255; }
+    }
     this.queue.push(frameIndex);
     return this.queue.length === TN_SEQ ? this.run(W, H) : [];
   }
@@ -78,21 +94,30 @@ export class ShuttleTracker {
     const n = this.queue.length;
     if (!n) return [];
     const P = this.plane, last = 3 * n * P;
-    for (let s = n; s < TN_SEQ; s++) this.input.copyWithin(3 * (s + 1) * P, last, last + 3 * P);
+    for (const tile of this.tiles) {
+      for (let s = n; s < TN_SEQ; s++) tile.input.copyWithin(3 * (s + 1) * P, last, last + 3 * P);
+    }
     return (await this.run(W, H)).slice(0, n);
   }
 
   async run(W, H) {
     const frames = this.queue; this.queue = [];
-    const out = await this.session.run({ [this.session.inputNames[0]]: new ort.Tensor('float32', this.input, [1, 3 * (TN_SEQ + 1), TN_H, TN_W]) });
-    const hm = out[this.session.outputNames[0]].data, P = this.plane;
-    const crop = this.crop || [0, 0, W, H];
-    const res = frames.map((f, k) => {
-      const cands = blobs(hm, k * P, crop, this.mask);
-      return { frame: f, pos: cands[0]?.slice(0, 2) ?? null, cands };
+    const perFrame = frames.map(() => []);
+    for (const tile of this.tiles) {
+      const out = await this.session.run({ [this.session.inputNames[0]]: new ort.Tensor('float32', tile.input, [1, 3 * (TN_SEQ + 1), TN_H, TN_W]) });
+      const hm = out[this.session.outputNames[0]].data, P = this.plane;
+      const crop = tile.crop || [0, 0, W, H];
+      for (let k = 0; k < frames.length; k++) {
+        const list = blobs(hm, k * P, crop, tile.mask);
+        if (list.length) perFrame[k].push(...list);
+      }
+      for (const t of Object.values(out)) t.dispose?.();
+    }
+    const mergeDist = 18 * (W / 1280);
+    return frames.map((f, k) => {
+      const merged = mergeCands(perFrame[k], mergeDist).slice(0, MAX_CANDS);
+      return { frame: f, pos: merged[0]?.slice(0, 2) ?? null, cands: merged };
     });
-    for (const t of Object.values(out)) t.dispose?.();
-    return res;
   }
 }
 
@@ -104,12 +129,34 @@ function computeAirCrop(poly, W, H) {
     if (x < x0) x0 = x; if (x > x1) x1 = x;
     if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
-  const padX = Math.round(W * 0.04), padY = Math.round(H * 0.04);
+  const padX = Math.round(W * 0.03), padY = Math.round(H * 0.03);
   const rx = Math.max(0, Math.floor(x0 - padX)), ry = Math.max(0, Math.floor(y0 - padY));
   const rx2 = Math.min(W, Math.ceil(x1 + padX)), ry2 = Math.min(H, Math.ceil(y1 + padY));
   const rw = rx2 - rx, rh = ry2 - ry;
-  if (rw < 256 || rh < 144 || (rw * rh) >= W * H * 0.82) return null;
+  if (rw < 256 || rh < 144 || (rw * rh) >= W * H * 0.92) return null;
   return [rx, ry, rw, rh];
+}
+
+/** Split wide 1080p/4K court ROIs into 2 overlapping horizontal tiles so fast smashes stay >= 2x larger in 512x288. */
+function computeAirTiles(poly, W, H) {
+  const base = computeAirCrop(poly, W, H) || [0, 0, W, H];
+  const [rx, ry, rw, rh] = base;
+  if (W < 1920 || rw < W * 0.72) return [base];
+  const tileW = Math.round(rw * 0.60);
+  if (tileW < 512) return [base];
+  return [
+    [rx, ry, tileW, rh],
+    [rx + rw - tileW, ry, tileW, rh],
+  ];
+}
+
+function mergeCands(list, minDist) {
+  const sorted = [...list].sort((a, b) => b[2] - a[2]);
+  const kept = [];
+  for (const c of sorted) {
+    if (!kept.some(k => Math.hypot(k[0] - c[0], k[1] - c[1]) < minDist)) kept.push(c);
+  }
+  return kept;
 }
 
 /** polygon (full-res px) → 512x288 0/1 mask inside `crop`; null when no polygon */
@@ -193,8 +240,8 @@ export class WasbTracker {
   }
 }
 
-// WASB postprocess: 8-connected regions of heatmap > 0.36 (captures faint fast smash streaks)
-function heatBlobs(hm, off, [rx, ry, rw, rh], mask, thr = 0.36) {
+// WASB postprocess: 8-connected regions of heatmap > 0.26 (captures faint fast smash streaks)
+function heatBlobs(hm, off, [rx, ry, rw, rh], mask, thr = 0.26) {
   const sx = rw / TN_W, sy = rh / TN_H;
   seen.fill(0);
   const res = [];
@@ -218,10 +265,10 @@ function heatBlobs(hm, off, [rx, ry, rw, rh], mask, thr = 0.36) {
   return res;
 }
 
-// connected regions of heatmap > 0.34 → bbox center, preserving full-res coordinates from crop ROI
-const MAX_CANDS = 6;
+// connected regions of heatmap > 0.24 → bbox center, preserving full-res coordinates from crop ROI
+const MAX_CANDS = 10;
 const seen = new Uint8Array(TN_W * TN_H), stack = new Int32Array(TN_W * TN_H);
-function blobs(hm, off, [rx, ry, rw, rh], mask, thr = 0.34) {
+function blobs(hm, off, [rx, ry, rw, rh], mask, thr = 0.24) {
   const sx = rw / TN_W, sy = rh / TN_H;
   seen.fill(0);
   const res = [];

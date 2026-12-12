@@ -9,7 +9,7 @@ import { Court, orderCorners, courtLines, applyH, SPORT_CONFIGS } from '../js/co
 import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator } from '../js/players.js';
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
 import { bitrateFor, DEFAULT_CONFIG } from '../js/config.js';
-import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes } from '../js/rally.js';
+import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes, shuttleStateAt } from '../js/rally.js';
 import {
   createDefaultLiveState,
   addPoint,
@@ -700,6 +700,141 @@ async function runAll() {
     const fitRes = fitTrajectorySpeed3D(fitPts, [3.05, 3.0, 2.75], 12, fps, 1280, court);
     assert.ok(fitRes && Math.abs(fitRes.kmh - trueKmh) < 15,
       `fitTrajectorySpeed3D should recover ~${trueKmh.toFixed(1)} km/h, got ${fitRes?.kmh}`);
+  });
+
+  // --------------------------------------------------------------------------
+  // SUITE 9: Smash Impulse, Net Fault Detection, Live-Only Stats & Shuttle Trail
+  // --------------------------------------------------------------------------
+  console.log('\n--- Suite 9: Smash Impulse, Net Faults, Live-Only Stats & Shuttle Trail ---');
+
+  test('Rally: detects falling-clear overhead smash impulse and never swallows fast <1.2s rallies', () => {
+    const { project } = makeSyntheticCamera();
+    const corners = [project(0, 0, 0), project(6.1, 0, 0), project(6.1, 13.4, 0), project(0, 13.4, 0)];
+    const netPosts = [project(0, 6.7, 1.55), project(6.1, 6.7, 1.55)];
+    const court = new Court(corners, 'behind', null, 'badminton', netPosts);
+
+    const makeBox = (x, y, id) => {
+      const [fx, fy] = project(x, y, 0);
+      const [hx, hy] = project(x, y, 1.80);
+      const bh = Math.max(20, fy - hy), bw = bh * 0.38;
+      return [fx - bw / 2, hy, fx + bw / 2, fy, id, x, y];
+    };
+
+    const fps = 30;
+    const boxes = Array.from({ length: 45 }, () => [makeBox(3.0, 2.5, 0), makeBox(3.1, 10.2, 1)]);
+    const raw = Array.from({ length: 45 }, () => null);
+    // High parabolic clear from far player (f=4..16): rises cleanly under gravity then falls onto near player's overhead at f=16
+    for (let f = 4; f <= 16; f++) {
+      const u = (f - 4) / 12;
+      const z = 1.2 + 1.45 * u + 7.2 * u * (1 - u); // smooth parabolic arc: z(4)=1.2 -> peak ~3.7m -> z(16)=2.65m (falling)
+      raw[f] = project(3.0 + 0.1 * u, 2.5 + (10.2 - 2.5) * u, z);
+    }
+    // Near player slams steep unreturned smash across net (vx=-2, vy=-68, vz=-14 m/s) from falling clear!
+    const g = 9.81, kd = g / 49.0, vx = -2.0, vy = -68.0, vz = -14.0, v0 = Math.hypot(vx, vy, vz);
+    for (let f = 17; f <= 21; f++) {
+      const dt = (f - 16) / fps, tau = Math.log1p(kd * v0 * dt) / (kd * v0);
+      raw[f] = project(3.1 + vx * tau, 10.2 + vy * tau, 2.65 + vz * tau - 0.5 * g * dt * dt);
+    }
+
+    const poseHints = Array.from({ length: 45 }, (_, f) => (f === 16 ? { 1: { wristAboveShoulder: true } } : {}));
+    const an = analyzeShuttle(raw, boxes, { fps, width: 1280, court3D: court, poseHints });
+    markSmashes(an, boxes, fps, 100, poseHints);
+
+    const sm = an.hits.find(h => h.player === 1 && h.smash === true);
+    assert.ok(sm, `Overhead smash off a falling clear must be detected and marked smash=true, hits=${JSON.stringify(an.hits)}`);
+    assert.strictEqual(sm.shotType, 'SMASH', 'Smash shotType must be SMASH');
+    assert.notStrictEqual(sm.netFault, true, 'Clean winner smash clearing net must not be flagged as netFault');
+  });
+
+  test('Rally: detects net fault when shuttle fails to clear net height and avoids DRIVE mislabel', () => {
+    const { project } = makeSyntheticCamera();
+    const corners = [project(0, 0, 0), project(6.1, 0, 0), project(6.1, 13.4, 0), project(0, 13.4, 0)];
+    const netPosts = [project(0, 6.7, 1.55), project(6.1, 6.7, 1.55)];
+    const court = new Court(corners, 'behind', null, 'badminton', netPosts);
+    const makeBox = (x, y, id) => {
+      const [fx, fy] = project(x, y, 0), [hx, hy] = project(x, y, 1.75);
+      const bh = Math.max(20, fy - hy), bw = bh * 0.38;
+      return [fx - bw / 2, hy, fx + bw / 2, fy, id, x, y];
+    };
+
+    const fps = 30;
+    const boxes = Array.from({ length: 35 }, () => [makeBox(3.0, 3.0, 0), makeBox(3.05, 8.6, 1)]);
+    const raw = Array.from({ length: 35 }, () => null);
+    // Far player (0) hits over to near player (1) f=4..12
+    for (let f = 4; f <= 12; f++) {
+      const u = (f - 4) / 8;
+      raw[f] = project(3.0, 3.0 + (8.6 - 3.0) * u, 1.5 - 0.5 * u);
+    }
+    // Near player (1) strikes fast at 113 km/h directly INTO the net (Y=6.7, Z=1.10 < 1.524m) and drops on own side!
+    const g = 9.81, kd = g / 49.0, vx = 0, vy = -31.0, vz = -2.2, v0 = Math.hypot(vx, vy, vz);
+    for (let f = 13; f <= 15; f++) {
+      const dt = (f - 12) / fps, tau = Math.log1p(kd * v0 * dt) / (kd * v0);
+      raw[f] = project(3.05, 8.6 + vy * tau, 1.30 + vz * tau - 0.5 * g * dt * dt);
+    }
+    // Shuttle hits the net at Y=6.8 and falls straight down
+    raw[16] = project(3.05, 6.8, 0.9);
+    raw[17] = project(3.05, 6.8, 0.4);
+    raw[18] = project(3.05, 6.85, 0.05);
+
+    const an = analyzeShuttle(raw, boxes, { fps, width: 1280, court3D: court });
+    markSmashes(an, boxes, fps, 100);
+
+    const netHit = an.hits.find(h => h.netFault === true);
+    assert.ok(netHit, `Expected net-fault shot to have netFault=true, got hits=${JSON.stringify(an.hits)}`);
+    assert.strictEqual(netHit.shotType, 'NET', 'Net-fault shot must get shotType=NET');
+    assert.strictEqual(netHit.smash, false, 'Net fault must never be classified as smash');
+
+    const st = shuttleStateAt(an, netHit.frame + 1, fps, 1.0);
+    assert.strictEqual(st.speedLabel?.netFault, true, 'HUD speedLabel must carry netFault=true');
+  });
+
+  test('playerMetrics: accumulates MOVE/STA only inside live rallies, bounds RALLY at r.end, and filters 1-frame TOP spikes', () => {
+    const fps = 30;
+    const snaps = [];
+    let rawDist = 0;
+    let x = 1.0;
+    for (let f = 0; f < 65; f++) {
+      const dx = f < 25 ? 0.04 : (f <= 45 ? 0.12 : 0.05);
+      x += dx;
+      rawDist += dx;
+      const glitchX = f === 35 ? x + 0.9 : x;
+      snaps.push({
+        t: f / fps,
+        players: [{ pos: [glitchX, 9.0], seen: true }],
+        dist: [rawDist],
+        sta: [100 - 0.25 * rawDist],
+        staFrac: [(100 - 0.25 * rawDist) / 100],
+      });
+    }
+    const rallies = [{ start: 25, end: 45, limit: 60 }];
+    const metrics = playerMetrics(snaps, rallies, fps, 7.0);
+
+    assert.strictEqual(snaps[24].dist[0], 0, `Pre-rally MOVE must stay 0, got ${snaps[24].dist[0]}`);
+    assert.strictEqual(snaps[24].sta[0], 100, `Pre-rally STA must stay 100, got ${snaps[24].sta[0]}`);
+    assert.ok(Math.abs(snaps[59].dist[0] - snaps[45].dist[0]) < 1e-6, 'MOVE must freeze between rallies');
+    assert.ok(Math.abs(snaps[59].rallyM[0] - snaps[45].rallyM[0]) < 1e-6, 'RALLY distance must end at r.end, not r.limit');
+    assert.ok(metrics.players[0].top >= 3.2 && metrics.players[0].top <= 4.3,
+      `TOP speed must reject 1-frame spike and reflect sustained ~3.6 m/s sprint, got ${metrics.players[0].top}`);
+  });
+
+  test('shuttleStateAt: exposes tapered trail inside flights and sets idleSecs between rallies', () => {
+    const pos = Array.from({ length: 120 }, (_, i) => (i >= 5 && i <= 25 ? [100 + i * 10, 200] : null));
+    const an = {
+      pos,
+      view: pos,
+      width: 1280,
+      hits: [{ frame: 5, speed: null }, { frame: 18, speed: 120, smash: true, shotType: 'SMASH' }],
+      rallies: [{ start: 5, end: 25, hits: [{ frame: 5 }, { frame: 18 }] }],
+    };
+    const active = shuttleStateAt(an, 22, 30, 1.0);
+    assert.ok(active.trail.length >= 4, 'Active shuttle state must build trail inside same flight');
+    assert.ok(active.trail.every((pt, idx, arr) => idx === 0 || pt[0] > arr[idx - 1][0]), 'Trail must stop at prior hit frame (f=18) and stay ordered');
+    assert.strictEqual(active.live, true);
+    assert.strictEqual(active.idleSecs, 0);
+
+    const intermission = shuttleStateAt(an, 90, 30, 1.0);
+    assert.strictEqual(intermission.live, false);
+    assert.ok(intermission.idleSecs > 2.0, `Expected idleSecs > 2.0s after rally end, got ${intermission.idleSecs}`);
   });
 
   // --------------------------------------------------------------------------

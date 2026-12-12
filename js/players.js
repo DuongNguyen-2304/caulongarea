@@ -485,7 +485,9 @@ export class PlayerTracker {
           ];
         }
       }
-      p.pos = [p.pos[0] + this.aPos * (d.court[0] - p.pos[0]), p.pos[1] + this.aPos * (d.court[1] - p.pos[1])];
+      const boxH = Math.max(1, d.box[3] - d.box[1]), boxW = Math.max(1, d.box[2] - d.box[0]);
+      const posAlpha = (boxH / boxW < 1.15) ? this.aPos * 0.45 : this.aPos; // damp diving/falling floor homography spikes
+      p.pos = [p.pos[0] + posAlpha * (d.court[0] - p.pos[0]), p.pos[1] + posAlpha * (d.court[1] - p.pos[1])];
       p.head = [p.head[0] + this.aTag * (head[0] - p.head[0]), p.head[1] + this.aTag * (head[1] - p.head[1])];
     }
     let smoothKps = d.kps;

@@ -8,7 +8,7 @@ export const DEFAULT_CONFIG = {
   model: { file: 'models/yolo26s-pose.onnx', conf: 0.25, iou: 0.5, stride: 2, assist: true, reid: true }, // default: YOLO26s-pose + OSNet Re-ID + WASB assist
   tracking: { maxSpeed: 7, maxJump: 1.5, lostTtl: 1.0 },
   stamina: { start: 100, drainPerMeter: 0.25, min: 5 },
-  stats: { deadbandM: 0.15 },
+  stats: { deadbandM: 0.22 },
   smoothing: { posAlpha: 0.45, tagAlpha: 0.25 },
   score: { enabled: false, review: true, start: { A: 0, B: 0 } },  // needs shuttle tracking; off: the guess was too often wrong
   highlight: { enabled: true, count: 5 },                          // extra reel of the best rallies; count 0 = all

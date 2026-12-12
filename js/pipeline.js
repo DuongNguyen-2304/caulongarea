@@ -127,7 +127,7 @@ export async function renderVideo(opts) {
   // Higher-res crops on 1440p/2160p so far players keep full detail
   const tileSize = W >= 2560 ? 960 : 640;
   const rois = court.farTiles(W, H, tileSize, W >= 2560 ? 6 : 4);
-  const snaps = [], rawShuttle = [], rawAssist = [], boxes = [];
+  const snaps = [], rawShuttle = [], rawAssist = [], boxes = [], poseHints = [];
   const cands = [], candsAssist = [];   // per frame: every blob [x, y, strength] (analyzeShuttle picks among them)
   const others = [];            // per frame: boxes of people who are not our players (neighbouring courts, spectators)
   let lastOthers = [];
@@ -186,6 +186,17 @@ export async function renderVideo(opts) {
       dets: cfg.render.showIds ? tracker.lastDets.map(d => ({ box: d.box, foot: d.foot, tid: d.tid })) : null,
     });
     boxes.push(ps.filter(p => p.visible && p.box).map(p => [...p.box, p.idx, p.pos[0], p.pos[1]]));
+    const framePose = {};
+    for (const p of ps) {
+      if (!p.visible || !p.kps || !p.box) continue;
+      const k = p.kps, bh = Math.max(1, p.box[3] - p.box[1]);
+      const shYs = [5, 6].filter(j => k[j * 3 + 2] > 0.30).map(j => k[j * 3 + 1]);
+      const wrYs = [9, 10].filter(j => k[j * 3 + 2] > 0.25).map(j => k[j * 3 + 1]);
+      if (shYs.length && wrYs.length && Math.min(...wrYs) < Math.min(...shYs) - 0.04 * bh) {
+        framePose[p.idx] = { wristAboveShoulder: true };
+      }
+    }
+    poseHints.push(framePose);
     others.push(lastOthers);
     rawShuttle.push(null); cands.push(null);
     if (useShuttle) for (const r of await shuttle.push(wc.canvas, n, W, H)) { rawShuttle[r.frame] = r.pos; cands[r.frame] = r.cands; }
@@ -209,12 +220,12 @@ export async function renderVideo(opts) {
   }
   interpolateBetween(snaps, boxes, stride);   // detection every `stride` frames: smooth positions in between
 
-  const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y), court3D: court }) : null;
+  const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y), court3D: court, poseHints }) : null;
   // rallies from serve to serve (players' positions vs the service lines) when serves were found; else hit chains
   const serves = an ? detectServes(boxes, { fps }) : [];
   if (serves.length >= 2) an.rallies = ralliesFromServes(an, serves, boxes, fps);
-  if (an) markSmashes(an, boxes, fps, cfg.render.smash.minKmh);
-  const metrics = snaps.length ? playerMetrics(snaps, an?.rallies, fps, cfg.tracking.maxSpeed) : null;
+  if (an) markSmashes(an, boxes, fps, cfg.render.smash.minKmh, poseHints);
+  const metrics = snaps.length ? playerMetrics(snaps, an?.rallies, fps, cfg.tracking.maxSpeed, cfg) : null;
 
   // ---------------------------------------------------------- score: auto guess, then optional user review
   let score = null;
@@ -369,8 +380,13 @@ export async function renderVideo(opts) {
   const names = cfg.players.map(p => p.name);
   const round2 = v => +v.toFixed(2);
   const playersJson = stats.toJSON(tracker.players);
+  const lastSnap = snaps.at(-1);
   metrics?.players.forEach((s, i) => {
-    Object.assign(playersJson[names[i]] ?? {}, { avg_speed_ms_est: round2(s.avg), max_speed_ms_est: round2(s.top), tracked_pct: Math.round(s.seen * 100) });
+    const pJson = playersJson[names[i]];
+    if (!pJson) return;
+    if (lastSnap?.dist?.[i] != null) pJson.distance_m = round2(lastSnap.dist[i]);
+    if (lastSnap?.sta?.[i] != null) pJson.stamina = +lastSnap.sta[i].toFixed(1);
+    Object.assign(pJson, { avg_speed_ms_est: round2(s.avg), max_speed_ms_est: round2(s.top), tracked_pct: Math.round(s.seen * 100) });
   });
   const result = {
     codec, frames: m,
