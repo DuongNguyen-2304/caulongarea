@@ -1,11 +1,11 @@
 ﻿// Defaults + persistence (localStorage). Everything is UTF-8 / Vietnamese.
 export const DEFAULT_CONFIG = {
   sport: 'badminton', // 'badminton', 'pickleball', 'tennis'
-  quality: 'ultra', // 'ultra' (gốc/nét cao), 'high' (tiêu chuẩn), 'medium' (tiết kiệm)
+  quality: 'ultra', // 'ultra' (gốc/4K 2160p), 'high' (tiêu chuẩn), 'medium' (tiết kiệm)
   players: [],     // never preset: cards come from detection on the user's own clip
   court: { orientation: 'behind', marginM: 1.2, showGuidelines: true },
-  rev: 1,          // saved configs below this get the migration in loadConfig()
-  model: { file: 'models/yolo11n-pose.onnx', conf: 0.25, iou: 0.5, stride: 2, assist: false }, // default optimized for speed & high accuracy
+  rev: 2,          // saved configs below this get the migration in loadConfig()
+  model: { file: 'models/yolo11s-pose.onnx', conf: 0.25, iou: 0.5, stride: 2, assist: true }, // default: Small pose + WASB assist for crisp tracking & smashes
   tracking: { maxSpeed: 7, maxJump: 1.5, lostTtl: 1.0 },
   stamina: { start: 100, drainPerMeter: 0.25, min: 5 },
   stats: { deadbandM: 0.15 },
@@ -63,6 +63,10 @@ export function loadConfig() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || '{}');
     if ((saved.rev ?? 0) < 1 && saved.score) saved.score.enabled = false;   // rev 1: scoring became opt-in
+    if ((saved.rev ?? 0) < 2) {
+      if (saved.model?.file === 'models/yolo11n-pose.onnx') saved.model.file = 'models/yolo11s-pose.onnx';
+      if (saved.model) saved.model.assist = true;
+    }
     return merge(clone(DEFAULT_CONFIG), { ...saved, rev: DEFAULT_CONFIG.rev });
   } catch { return clone(DEFAULT_CONFIG); }
 }
@@ -85,4 +89,21 @@ export function loadCorners(vid) {
 }
 export function saveCorners(vid, corners) {
   try { localStorage.setItem(cornerKey(vid), JSON.stringify(corners)); } catch { /* ignore */ }
+}
+
+export const QUALITY_MULTIPLIERS = {
+  ultra: 0.48,  // Gốc / 4K 2160p nét căng (20-35 Mbps cho 1080p, 55-95 Mbps cho 2160p)
+  high: 0.26,   // Tiêu chuẩn chất lượng cao (12-22 Mbps cho 1080p, 30-50 Mbps cho 2160p)
+  medium: 0.14  // Tiết kiệm dung lượng (6-10 Mbps cho 1080p)
+};
+
+/** Computes target video bitrate scaled cleanly up to 2160p (4K) without dropping below source bitrate on 'ultra'. */
+export function bitrateFor(w, h, fps, quality = 'ultra', sourceBitrate = 0) {
+  const mult = QUALITY_MULTIPLIERS[quality] || QUALITY_MULTIPLIERS.ultra;
+  const pxScale = Math.max(1, (w * h) / (1920 * 1080));
+  const maxBr = quality === 'ultra' ? Math.round(45e6 * Math.min(pxScale, 2.5)) : (quality === 'high' ? Math.round(24e6 * Math.min(pxScale, 2.2)) : Math.round(12e6 * Math.min(pxScale, 2)));
+  const minBr = quality === 'ultra' ? Math.round(16e6 * Math.sqrt(pxScale)) : (quality === 'high' ? Math.round(8e6 * Math.sqrt(pxScale)) : 3e6);
+  const target = Math.round(w * h * fps * mult);
+  const srcFloor = (quality === 'ultra' && sourceBitrate > 0) ? Math.round(sourceBitrate * 1.15) : 0;
+  return Math.round(Math.min(Math.max(target, minBr, srcFloor), maxBr));
 }

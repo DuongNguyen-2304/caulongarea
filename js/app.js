@@ -247,7 +247,7 @@ function playerFromDet(d, i, prev) {
     thumb: crop(state.frame, d.box, 'thumb'),
     avatar: crop(state.frame, d.box, 'avatar'),
     seed: cPt.map(v => +v.toFixed(3)), seedT: state.frameT, detIndex: i,
-    hist: Array.from(torsoHist(state.frame.getContext('2d'), d.box) || []).map(v => +v.toFixed(4)),
+    hist: Array.from(torsoHist(state.frame.getContext('2d'), d.box, d.kps) || []).map(v => +v.toFixed(4)),
   };
 }
 
@@ -373,7 +373,7 @@ function addManualPlayer(box) {
   const det = {
     box,
     score: 1.0,
-    kpts: null,
+    kps: null,
     foot,
     court: courtPt,
     manual: true
@@ -862,7 +862,12 @@ $('btn-render').onclick = async () => {
     const assist = shuttle && state.cfg.model.assist ? await getAssist('render-status') : null;
     const cfg = structuredClone(state.cfg);
     const seeds = {};
-    cfg.players.forEach((p, i) => { if (p.seed && Math.abs((p.seedT ?? -1) - start) < 3.0) seeds[i] = p.seed; });
+    cfg.players.forEach((p, i) => {
+      if (p.seed) {
+        // Keep exact seed when near start, and still provide a fallback seed + shirt fingerprint when user picked at a later timestamp
+        seeds[i] = p.seed;
+      }
+    });
     const res = await renderVideo({
       vid: state.vid, cfg, court: new Court(stage.points, cfg.court.orientation, cfg.court.marginM, cfg.sport),
       detector, shuttle, assist, seeds, start, end, canvas: out, fileHandle, signal: state.abort.signal,

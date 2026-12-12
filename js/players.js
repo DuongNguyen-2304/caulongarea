@@ -18,11 +18,26 @@ const APP_W = 10;                // appearance weight: (1 - similarity) * APP_W 
 const APP_LEARN = 45;            // clean samples averaged into a shirt fingerprint, then frozen
 const APP_VETO = 0.12;           // detection looks this much more like a same-side partner → not this player
 
-/** 16-bin shirt colour histogram of the torso (black, 3 greys, 12 hues). */
-export function torsoHist(ctx, box) {
+/** 16-bin shirt colour histogram of the torso (uses Pose shoulders/hips polygon when available to exclude court background). */
+export function torsoHist(ctx, box, kps = null) {
   const [x1, y1, x2, y2] = box, w = x2 - x1, h = y2 - y1;
-  const X = Math.max(0, Math.round(x1 + 0.25 * w)), Y = Math.max(0, Math.round(y1 + 0.18 * h));
-  const RW = Math.max(2, Math.round(0.5 * w)), RH = Math.max(2, Math.round(0.32 * h));
+  let X, Y, RW, RH;
+  if (kps && kps[5 * 3 + 2] > 0.35 && kps[6 * 3 + 2] > 0.35 && kps[11 * 3 + 2] > 0.35 && kps[12 * 3 + 2] > 0.35) {
+    const sx1 = Math.min(kps[5 * 3], kps[6 * 3], kps[11 * 3], kps[12 * 3]);
+    const sx2 = Math.max(kps[5 * 3], kps[6 * 3], kps[11 * 3], kps[12 * 3]);
+    const sy1 = Math.min(kps[5 * 3 + 1], kps[6 * 3 + 1]);
+    const sy2 = Math.max(kps[11 * 3 + 1], kps[12 * 3 + 1]);
+    const inset = (sx2 - sx1) * 0.14;
+    X = Math.max(0, Math.round(sx1 + inset));
+    Y = Math.max(0, Math.round(sy1));
+    RW = Math.max(2, Math.round((sx2 - sx1) - 2 * inset));
+    RH = Math.max(2, Math.round(sy2 - sy1));
+  } else {
+    X = Math.max(0, Math.round(x1 + 0.28 * w));
+    Y = Math.max(0, Math.round(y1 + 0.20 * h));
+    RW = Math.max(2, Math.round(0.44 * w));
+    RH = Math.max(2, Math.round(0.28 * h));
+  }
   let data;
   try { data = ctx.getImageData(X, Y, RW, RH).data; } catch { return null; }
   const hist = new Float32Array(16);
@@ -149,11 +164,13 @@ export function defaultAnchors(players, court = null) {
 export class PlayerTracker {
   constructor(cfg, court, fps, seeds = {}) {
     this.court = court;
+    this.fps = fps || 30;
     const netY = court?.netY || NET_Y;
     const t = cfg.tracking, s = cfg.smoothing;
     this.maxSpeed = t.maxSpeed; this.maxJump = t.maxJump; this.lostTtl = t.lostTtl;
     this.aPos = fpsAlpha(s.posAlpha, fps);
     this.aTag = fpsAlpha(s.tagAlpha, fps);
+    this.aKps = fpsAlpha(0.62, fps);
     const anchors = defaultAnchors(cfg.players, court);
     this.players = cfg.players.map((p, i) => ({
       idx: i, name: p.name, color: p.color, team: p.team,
@@ -161,12 +178,14 @@ export class PlayerTracker {
       // shirt fingerprint: from the player card (named by the user) or learned from the first clean frames, then frozen
       app: p.hist?.length === 16 ? Float32Array.from(p.hist) : null, appN: p.hist?.length === 16 ? APP_LEARN : 0, appSum: null,
       anchor: seeds[i] || anchors[i],
-      pos: null, head: null, box: null, trackId: null,
+      pos: null, head: null, box: null, kps: null, trackId: null,
       vel: [0, 0],
       visible: false, everSeen: false, lastSeen: -1e9,
     }));
     this.owner = new Map();       // track id -> player idx
     this.lastDets = [];
+    this._swapVotes = 0;
+    this.swaps = [];              // recorded automatic court-end swaps [{ t }]
   }
 
   refPos(p) { return p.everSeen ? p.pos : p.anchor; }
@@ -180,7 +199,9 @@ export class PlayerTracker {
   }
   gate(p, t) {
     if (!p.everSeen) {
-      // Frame đầu tiên: chỉ tìm VĐV quanh điểm đã xác nhận (seed), ngăn chặn nhảy sang khán giả ngồi ngoài
+      // Frame đầu: nếu đã có dấu vân tay màu áo từ bước chọn VĐV, mở rộng bán kính tìm trên đúng nửa sân
+      // (giúp tìm lại VĐV chuẩn ngay giây đầu ngay cả khi user chấm VĐV ở giây thứ 5-10!)
+      if (p.app) return this.court?.sport === 'tennis' ? 9.0 : 6.0;
       return this.court?.sport === 'tennis' ? 3.8 : 2.5;
     }
     return Math.min(this.maxJump + this.maxSpeed * Math.max(t - p.lastSeen, 0), this.court?.sport === 'tennis' ? 6.5 : 4.5);
@@ -252,13 +273,62 @@ export class PlayerTracker {
     return c;
   }
 
+  /** Automatic Court-End Swap detector: compares cross-half vs same-half shirt similarity on clean frames. */
+  _checkCourtSwap(dets, t) {
+    const netY = this.court?.netY || NET_Y;
+    const pFar = this.players.filter(p => p.half === 0 && this.getApp(p));
+    const pNear = this.players.filter(p => p.half === 1 && this.getApp(p));
+    if (!pFar.length || !pNear.length) return false;
+
+    const dFar = dets.filter(d => d.hist && d.court[1] < netY - 0.5);
+    const dNear = dets.filter(d => d.hist && d.court[1] > netY + 0.5);
+    if (!dFar.length || !dNear.length) return false;
+
+    const bestMatchMean = (ps, ds) => {
+      if (ps.length === 1) return Math.max(...ds.map(d => this.sim(ps[0], d) ?? 0));
+      let best = 0;
+      for (let i = 0; i < ds.length; i++) {
+        for (let j = 0; j < ds.length; j++) {
+          if (ds.length > 1 && i === j) continue;
+          const s = ((this.sim(ps[0], ds[i]) ?? 0) + (this.sim(ps[1], ds[j]) ?? 0)) / 2;
+          if (s > best) best = s;
+        }
+      }
+      return best;
+    };
+
+    const sameScore = (bestMatchMean(pFar, dFar) + bestMatchMean(pNear, dNear)) / 2;
+    const swapScore = (bestMatchMean(pFar, dNear) + bestMatchMean(pNear, dFar)) / 2;
+
+    if (swapScore - sameScore > 0.14 && swapScore > 0.52) {
+      this._swapVotes++;
+      if (this._swapVotes >= 8) {
+        this._swapVotes = 0;
+        const cW = this.court?.W || COURT_W, cL = this.court?.L || COURT_L;
+        for (const p of this.players) {
+          p.half = p.half === 0 ? 1 : 0;
+          p.trackId = null;
+          p.vel = [0, 0];
+          p.everSeen = false;
+          p.anchor = p.pos ? [cW - p.pos[0], cL - p.pos[1]] : [cW / 2, cL * (p.half === 0 ? 0.25 : 0.75)];
+        }
+        this.owner.clear();
+        this.swaps.push({ t });
+        return true;
+      }
+    } else {
+      this._swapVotes = Math.max(0, this._swapVotes - 1);
+    }
+    return false;
+  }
+
   /** tracks: ByteTrack output; frameCtx: 2D context of the current frame (for shirt colours) */
   update(tracks, t, frameCtx = null) {
     const dets = [];
     for (const d of tracks) {
       const foot = footPoint(d), court = this.court.toCourt(foot[0], foot[1]);
       if (court && this.court.inPlay(court)) {
-        const hist = d.hist || (frameCtx ? torsoHist(frameCtx, d.box) : null);
+        const hist = d.hist || (frameCtx ? torsoHist(frameCtx, d.box, d.kps) : null);
         const cand = { ...d, foot, court, hist };
         if (!isSeatedSpectator(cand, this.court)) {
           dets.push(cand);
@@ -266,6 +336,7 @@ export class PlayerTracker {
       }
     }
     this.lastDets = dets;
+    this._checkCourtSwap(dets, t);
     const assigned = new Map(), used = new Set();
 
     // 1) Giữ khóa track ID đang theo dõi — nếu cùng nửa sân và trong phạm vi chuyển động hợp lý
@@ -383,7 +454,28 @@ export class PlayerTracker {
       p.pos = [p.pos[0] + this.aPos * (d.court[0] - p.pos[0]), p.pos[1] + this.aPos * (d.court[1] - p.pos[1])];
       p.head = [p.head[0] + this.aTag * (head[0] - p.head[0]), p.head[1] + this.aTag * (head[1] - p.head[1])];
     }
-    p.box = d.box; p.kps = d.kps; p.trackId = d.tid;
+    let smoothKps = d.kps;
+    if (d.kps && p.kps && p.everSeen && t - p.lastSeen <= 0.35) {
+      const headDist = p.head ? Math.hypot(head[0] - p.head[0], head[1] - p.head[1]) : 999;
+      const boxH = Math.max(20, d.box[3] - d.box[1]);
+      if (headDist <= boxH * 0.55) {
+        smoothKps = new Float32Array(d.kps.length);
+        for (let j = 0; j < 17; j++) {
+          const i3 = j * 3;
+          const nc = d.kps[i3 + 2], oc = p.kps[i3 + 2];
+          if (nc > 0.25 && oc > 0.25) {
+            smoothKps[i3] = p.kps[i3] + this.aKps * (d.kps[i3] - p.kps[i3]);
+            smoothKps[i3 + 1] = p.kps[i3 + 1] + this.aKps * (d.kps[i3 + 1] - p.kps[i3 + 1]);
+            smoothKps[i3 + 2] = nc;
+          } else {
+            smoothKps[i3] = d.kps[i3];
+            smoothKps[i3 + 1] = d.kps[i3 + 1];
+            smoothKps[i3 + 2] = nc;
+          }
+        }
+      }
+    }
+    p.box = d.box; p.kps = smoothKps; p.trackId = d.tid;
     p.visible = true; p.everSeen = true; p.lastSeen = t;
   }
 

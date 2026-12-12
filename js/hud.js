@@ -41,7 +41,7 @@ const BADGE_W = 190, BADGE_H = 50;            // badge spot at scale 1 (the wide
 const PANEL_W = 480, PANEL_W_STATS = 700;     // player panel width at scale 1, without / with the speed columns
 // COCO keypoints: shoulders, arms, torso, legs
 const BONES = [[5, 6], [5, 7], [7, 9], [6, 8], [8, 10], [5, 11], [6, 12], [11, 12], [11, 13], [13, 15], [12, 14], [14, 16]];
-const KP_CONF = 0.35;
+const KP_CONF = 0.42;
 
 const rgba = (hex, a) => {
   const h = hex.replace('#', '');
@@ -124,6 +124,8 @@ export class HudRenderer {
   }
   /** video frame (+ the themed background around it for an inset stage) */
   drawBase(ctx, src) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     if (!this.inset) { ctx.drawImage(src, 0, 0, this.W, this.H); return; }
     const th = this.th, [x, y, w, h] = this.video, s = this.s;
     const dim = th.panel.split(',').map(v => Math.round(v * 0.72)).join(',');
@@ -352,7 +354,7 @@ export class HudRenderer {
     const panels = [
       { label: 'RALLY TIME', value: sh?.rallyTime != null ? fmtTime(sh.rallyTime) : '--:--.--', unit: '', live: sh?.live },
       { label: 'RALLY COUNT', value: sh?.rallyCount != null ? String(sh.rallyCount) : '--', unit: 'SHOT' },
-      { label: 'SHOT SPEED', value: sh?.lastSpeed != null ? String(sh.lastSpeed) : '--', unit: sh?.lastSpeed != null ? `KM/H ${this.rankOf(sh.lastSpeed).rank}` : 'KM/H', note: 'EST.' },
+      { label: 'SHOT SPEED', value: sh?.lastSpeed != null ? String(sh.lastSpeed) : '--', unit: sh?.lastSpeed != null ? `KM/H · ${this.rankOf(sh.lastSpeed).rank}` : 'KM/H', note: 'EST.' },
     ];
     if (sh?.score) panels.unshift({ label: 'SCORE A - B', value: `${sh.score.A} - ${sh.score.B}`, unit: '' });
     if (preview) panels[0].value = 'ANALYZING';

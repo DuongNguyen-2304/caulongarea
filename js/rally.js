@@ -83,7 +83,7 @@ export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [],
       const px = lx + t.v[0] * g, py = ly + t.v[1] * g, tol = (30 * k + 0.5 * hyp(t.v[0], t.v[1])) * g;
       C.forEach((c, n) => {
         const d = hyp(c[0] - px, c[1] - py);
-        if (d < tol && hyp(c[0] - lx, c[1] - ly) <= 120 * k * g / f) pairs.push([d, t, n]);
+        if (d < tol && hyp(c[0] - lx, c[1] - ly) <= 175 * k * g / f) pairs.push([d, t, n]);
       });
     }
     pairs.sort((a, b) => a[0] - b[0]);
@@ -131,7 +131,7 @@ export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [],
     t.prev = []; t.next ??= [];
     for (let g = 1; g <= maxGap; g++) for (const a of ends.get(s - g) || []) {
       const [, ax, ay] = a.pts.at(-1);
-      if (hyp(x - ax, y - ay) <= 120 * k * g / f) { t.prev.push(a); (a.next ??= []).push(t); }
+      if (hyp(x - ax, y - ay) <= 175 * k * g / f) { t.prev.push(a); (a.next ??= []).push(t); }
     }
   }
   const best = list => (list.length ? Math.max(...list) : 0);
@@ -159,11 +159,11 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
   const N = raw.length, k = width / 1280, f = fps / 30;
   const pos = raw.map(p => (p ? [...p] : null));
 
-  // 1) drop isolated points and implausible jumps
+  // 1) drop isolated points and implausible jumps (allow up to 175 px/frame @ 1280w30fps so fast smashes survive!)
   for (let i = 0; i < N; i++) {
     if (!pos[i]) continue;
     let nb = 0;
-    for (let j = i - 2; j <= i + 2; j++) if (j !== i && j >= 0 && j < N && raw[j] && hyp(raw[j][0] - raw[i][0], raw[j][1] - raw[i][1]) < 90 * k * Math.abs(j - i) / f) nb++;
+    for (let j = i - 2; j <= i + 2; j++) if (j !== i && j >= 0 && j < N && raw[j] && hyp(raw[j][0] - raw[i][0], raw[j][1] - raw[i][1]) < 175 * k * Math.abs(j - i) / f) nb++;
     if (!nb) pos[i] = null;
   }
   // 1b) drop still blobs. A shuttle in play never stays put: TrackNet also locks onto static spots (a net-post top, a
@@ -245,15 +245,20 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
     if (!pos[i]) continue;
     const a = vel(i - w, i), b = vel(i, i + w);
     let hit = false;
-    if (a && b) hit = (a[0] * b[0] < 0 && Math.abs(a[0]) > vt && Math.abs(b[0]) > vt) || (a[1] > (vt * 2) / 3 && b[1] < -vt);
-    else if (!pos[i - 1] && !pos[i - 2]) {
+    if (a && b) {
+      const horizFlip = a[0] * b[0] < 0 && Math.abs(a[0]) > vt && Math.abs(b[0]) > vt;
+      const fallToRise = a[1] > (vt * 2) / 3 && b[1] < -vt;
+      // Overhead smash (straight down-the-line): rising clear (a[1] < -vt) abruptly slammed steeply down (much faster than gravity)
+      const riseToSmash = a[1] < -vt && b[1] > Math.max(4.5 * vt, (9 * k) / f);
+      hit = horizFlip || fallToRise || riseToSmash;
+    } else if (!pos[i - 1] && !pos[i - 2]) {
       // a new flight appearing counts only if it leaves fast or rising: a racket sends it away. Re-acquired mid-air
       // (lost at the top of a lob, then found falling slowly) or a static blob (lying shuttle, white object) is not a hit
-      const m = Math.round(5 * f);
-      hit = true; for (let j = 1; j <= m; j++) if (!pos[i + j]) hit = false;
+      const m = Math.max(2, Math.round(2.5 * f));
+      hit = i + m < N; for (let j = 1; hit && j <= m; j++) if (!pos[i + j]) hit = false;
       if (hit) {
         const v = vel(i, i + m);
-        hit = hyp(v[0], v[1]) >= 2 * vt || v[1] <= -vt;
+        hit = hyp(v[0], v[1]) >= 1.6 * vt || v[1] <= -vt;
         if (hit && v[1] > 0 && pos[i][1] > 20 * k) arrived.add(i);       // not back in from above the frame
       }
     }
@@ -263,7 +268,12 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
   // seen on its way across moves far further in that time)
   const real = raw_hits.filter(i => !arrived.has(i) || !raw_hits.some(j => j > i && j - i <= 0.6 * fps && hyp(pos[j][0] - pos[i][0], pos[j][1] - pos[i][1]) < 150 * k));
   let hits = [];
-  for (const i of real) if (!hits.length || i - hits.at(-1).frame > 0.4 * fps) hits.push({ frame: i });
+  for (const i of real) {
+    const prev = hits.at(-1);
+    const farApart = prev && pos[prev.frame] && pos[i] && hyp(pos[i][0] - pos[prev.frame][0], pos[i][1] - pos[prev.frame][1]) > 140 * k;
+    const minGap = farApart ? Math.max(2, Math.round(0.10 * fps)) : 0.4 * fps;
+    if (!prev || i - prev.frame > minGap) hits.push({ frame: i });
+  }
   const turns = hits;
 
   // 4) hitter = nearest player box (upper body / racket zone), unless someone else (another court) is nearer
@@ -320,14 +330,16 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
   }
   // speed estimate from court geometry: hitter → receiver distance D over flight time T,
   // undoing air drag: D = L·ln(1 + v0·T/L), L = vt²/g (shuttle terminal velocity vt ≈ 7 m/s)
+  // Allow fast cross-court smashes down to T >= 0.08s; reject implausible < 35 km/h phantom averages from missed returns.
   const L = (7.0 * 7.0) / 9.81;
   for (let j = 0; j + 1 < hits.length; j++) {
     const h = hits[j], n = hits[j + 1], T = (n.frame - h.frame) / fps;
-    if (!h.court || !n.court || T < 0.25 || T > 3) continue;
+    if (!h.court || !n.court || T < 0.08 || T > 2.4) continue;
     if ((h.court[1] < 6.7) === (n.court[1] < 6.7)) continue;            // must cross the net
     const D = hyp(n.court[0] - h.court[0], n.court[1] - h.court[1]);
+    if (D < 1.5) continue;
     const kmh = (L * (Math.exp(Math.min(D / L, 2.2)) - 1) / T) * 3.6;
-    if (kmh >= 15 && kmh <= 420) h.speed = Math.round(kmh);
+    if (kmh >= 35 && kmh <= 480) h.speed = Math.round(kmh);
   }
 
   // 5) rallies: hits chained with gaps < 4 s and no shuttle loss > 1 s between them (between points it lies on
@@ -358,7 +370,7 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
  * Analysis (hits, speed, rallies) keeps the unsmoothed `pos`.
  */
 export function smoothPath(pos, hits, { fps = 30, width = 1280, h = Math.max(2, Math.round((4 * fps) / 30)) } = {}) {
-  const N = pos.length, k = width / 1280, jump = (120 * k * 30) / fps, c = 30 * k, cut = new Set(hits.map(x => x.frame));
+  const N = pos.length, k = width / 1280, jump = (175 * k * 30) / fps, c = 30 * k, cut = new Set(hits.map(x => x.frame));
   const near = (j, m) => hyp(pos[j][0] - pos[m][0], pos[j][1] - pos[m][1]) <= jump;
   const span = i => {
     let a = i, b = i;

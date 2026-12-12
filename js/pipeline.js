@@ -4,12 +4,13 @@
 //  Pass 2 (render): decode again → draw HUD from snapshots + shuttle state → encode MP4 (original audio copied).
 import {
   Input, BlobSource, ALL_FORMATS, CanvasSink, EncodedPacketSink, Output, Mp4OutputFormat,
-  BufferTarget, StreamTarget, CanvasSource, EncodedAudioPacketSource, canEncodeVideo,
+  BufferTarget, StreamTarget, CanvasSource, EncodedAudioPacketSource, Quality, QUALITY_VERY_HIGH, canEncodeVideo,
 } from 'mediabunny';
 import { ByteTracker } from './bytetrack.js';
 import { PlayerTracker, interpolateBetween, footPoint } from './players.js';
 import { StatsTracker, playerMetrics, trailsAt, positionGrid } from './stats.js';
 import { HudRenderer, speedRank } from './hud.js';
+import { bitrateFor } from './config.js';
 import { analyzeShuttle, shuttleStateAt, scoreContext, autoWinners, buildScore, pickHighlights, detectServes, ralliesFromServes, markSmashes } from './rally.js';
 import { t } from './i18n.js';
 
@@ -28,6 +29,7 @@ export async function openVideo(file) {
   return {
     file, input, video, audio, duration, firstTs,
     fps: pstats.averagePacketRate || 30,
+    sourceBitrate: pstats.averageBitrate || 0,
     width: first.canvas.width, height: first.canvas.height,
     codec: video.codec, audioCodec: audio?.codec || null,
     sink,
@@ -40,22 +42,26 @@ export async function grabFrame(vid, t) {
   return w?.canvas;
 }
 
-const QUALITY_MULTIPLIERS = {
-  ultra: 0.35,  // Nét căng, chuẩn video gốc trên GPU (15-28 Mbps cho 1080p60)
-  high: 0.20,   // Tiêu chuẩn chất lượng cao (8-16 Mbps)
-  medium: 0.12  // Tiết kiệm dung lượng (4-8 Mbps)
-};
-
-const bitrateFor = (w, h, fps, quality = 'ultra') => {
-  const mult = QUALITY_MULTIPLIERS[quality] || QUALITY_MULTIPLIERS.ultra;
-  const maxBr = quality === 'ultra' ? 35e6 : (quality === 'high' ? 20e6 : 10e6);
-  const minBr = quality === 'ultra' ? 8e6 : (quality === 'high' ? 4e6 : 2e6);
-  return Math.round(Math.min(Math.max(w * h * fps * mult, minBr), maxBr));
-};
-
-async function pickCodec(w, h, bitrate) {
-  // Ưu tiên H.264 (avc) để tương thích tối đa và nét nhất trên NVENC, sau đó đến hevc, vp9, av1
-  for (const c of ['avc', 'hevc', 'vp9', 'av1']) if (await canEncodeVideo(c, { width: w, height: h, bitrate })) return c;
+async function pickEncoderSpec(w, h, bitrate, quality = 'ultra') {
+  const is4k = Math.max(w, h) >= 2560;
+  // For 4K 2160p, prioritize HEVC / H.264 High / VP9 / AV1 with hardware acceleration when supported
+  const codecs = is4k ? ['hevc', 'avc', 'vp9', 'av1'] : ['avc', 'hevc', 'vp9', 'av1'];
+  const hwModes = ['prefer-hardware', 'no-preference'];
+  for (const hardwareAcceleration of hwModes) {
+    for (const c of codecs) {
+      if (await canEncodeVideo(c, { width: w, height: h, bitrate, hardwareAcceleration })) {
+        return { codec: c, hardwareAcceleration, bitrate };
+      }
+    }
+  }
+  // If high target bitrate exceeded hardware level cap, try safe fallback bitrates
+  for (const safeBr of [Math.min(bitrate, 50e6), Math.min(bitrate, 30e6)]) {
+    for (const c of codecs) {
+      if (await canEncodeVideo(c, { width: w, height: h, bitrate: safeBr })) {
+        return { codec: c, hardwareAcceleration: 'no-preference', bitrate: safeBr };
+      }
+    }
+  }
   throw new Error(t('err.encode'));
 }
 
@@ -100,36 +106,48 @@ export async function renderVideo(opts) {
   // ---------------------------------------------------------- pass 0: shuttle background (median of samples)
   if (useShuttle) {
     report('bg', 0);
+    // Compute court air ROI BEFORE building background so both bg & inference share the zoomed court crop
+    const airPoly = court.airPolygon();
+    shuttle.setRegion(airPoly, W, H);                      // ignore shuttles from neighbouring courts + zoom court crop
+    shuttle.queue = [];
+    if (useAssist) { assist.setRegion(airPoly, W, H); assist.reset(); }
     const n = 32, ts = Array.from({ length: n }, (_, i) => start + ((end - start) * (i + 0.5)) / n);
-    const bgSink = new CanvasSink(vid.video, { width: 512, height: 288, fit: 'fill', poolSize: n });
+    const bgW = Math.min(W, 1280), bgH = Math.max(2, Math.round((H * bgW) / W));
+    const bgSink = new CanvasSink(vid.video, { width: bgW, height: bgH, fit: 'fill', poolSize: 4 });
     const cs = [];
     for await (const wc of bgSink.canvasesAtTimestamps(ts)) if (wc) cs.push(wc.canvas);
-    shuttle.setBackground(cs);
-    shuttle.setRegion(court.airPolygon(), W, H);          // ignore shuttles from neighbouring courts
-    shuttle.queue = [];
-    if (useAssist) { assist.setRegion(court.airPolygon(), W, H); assist.reset(); }
+    shuttle.setBackground(cs, W, H);
   }
 
   // ---------------------------------------------------------- pass 1: analyze
-  const bt = new ByteTracker({ high: cfg.model.conf, low: 0.1, newTrack: cfg.model.conf, fps });
+  const bt = new ByteTracker({ high: cfg.model.conf, low: 0.14, newTrack: cfg.model.conf, fps });
   const tracker = new PlayerTracker(cfg, court, fps, seeds);
   const stats = new StatsTracker(cfg, tracker.players);
   const stride = Math.max(1, cfg.model.stride | 0);
-  const rois = court.farTiles(W, H);                  // zoomed passes for small far-side players
+  // Higher-res crops on 1440p/2160p so far players keep full detail
+  const tileSize = W >= 2560 ? 960 : 640;
+  const rois = court.farTiles(W, H, tileSize, W >= 2560 ? 6 : 4);
   const snaps = [], rawShuttle = [], rawAssist = [], boxes = [];
   const cands = [], candsAssist = [];   // per frame: every blob [x, y, strength] (analyzeShuttle picks among them)
   const others = [];            // per frame: boxes of people who are not our players (neighbouring courts, spectators)
   let lastOthers = [];
   let n = 0, firstTs = null, canceled = false;
   const sink = new CanvasSink(vid.video, { poolSize: 2 });
+  const is4kPass1 = Math.max(W, H) >= 2160 && typeof OffscreenCanvas !== 'undefined';
+  const p1Canvas = is4kPass1 ? new OffscreenCanvas(W, H) : canvas;
+  const p1Ctx = p1Canvas === canvas ? ctx : p1Canvas.getContext('2d', { willReadFrequently: true });
+  if (is4kPass1) {
+    canvas.width = Math.min(W, 1280);
+    canvas.height = Math.round((canvas.width * H) / W);
+  }
   for await (const wc of sink.canvases(start, end)) {
     if (signal?.aborted) { canceled = true; break; }
     if (firstTs === null) firstTs = wc.timestamp;
     const t = wc.timestamp - firstTs;
-    ctx.drawImage(wc.canvas, 0, 0, W, H);
+    p1Ctx.drawImage(wc.canvas, 0, 0, W, H);
     if (n % stride === 0) {
-      const dets = await detector.detect(canvas, W, H, cfg.model.iou, rois);
-      tracker.update(bt.update(dets), t, ctx);
+      const dets = await detector.detect(p1Canvas, W, H, cfg.model.iou, rois);
+      tracker.update(bt.update(dets), t, p1Ctx);
       const mine = tracker.players.filter(p => p.visible && p.box).map(p => p.box);
       // someone else = a person standing off our court: one of our players the tracker lost for a moment (found by
       // YOLO, not assigned) made our own serve "theirs"
@@ -156,10 +174,14 @@ export async function renderVideo(opts) {
     if (useShuttle) for (const r of await shuttle.push(wc.canvas, n, W, H)) { rawShuttle[r.frame] = r.pos; cands[r.frame] = r.cands; }
     if (useAssist) for (const r of await assist.push(wc.canvas, n, W, H)) { rawAssist[r.frame] = r.pos; candsAssist[r.frame] = r.cands; }
     // live preview (players only; shuttle needs the whole trajectory first)
-    hud.render(ctx, { ...snaps[n], stats: new StatView(snaps[n]), shuttle: null, preview: true });
+    if (!is4kPass1 || n === 0 || n % 6 === 0) {
+      hud.render(p1Ctx, { ...snaps[n], stats: new StatView(snaps[n]), shuttle: null, preview: true });
+      if (is4kPass1) ctx.drawImage(p1Canvas, 0, 0, canvas.width, canvas.height);
+    }
     n++;
     report('analyze', (n / totalFrames) * P1, { frame: n, total: totalFrames });
   }
+  if (is4kPass1) { p1Canvas.width = 0; p1Canvas.height = 0; }
   if (canceled) return null;
   if (useShuttle) for (const r of await shuttle.flush(W, H)) { rawShuttle[r.frame] = r.pos; cands[r.frame] = r.cands; }
   // WASB only fills frames where TrackNetV3 found nothing (TrackNetV3 stays the primary)
@@ -195,14 +217,37 @@ export async function renderVideo(opts) {
   }
 
   // ---------------------------------------------------------- pass 2: render + encode
-  canvas.width = hudOut.OW; canvas.height = hudOut.OH;
   const quality = cfg.quality || 'ultra';
-  const bitrate = bitrateFor(hudOut.OW, hudOut.OH, fps, quality);
-  const codec = await pickCodec(hudOut.OW, hudOut.OH, bitrate);
+  const targetBr = bitrateFor(hudOut.OW, hudOut.OH, fps, quality, vid.sourceBitrate);
+  const encSpec = await pickEncoderSpec(hudOut.OW, hudOut.OH, targetBr, quality);
+  const codec = encSpec.codec;
+
+  // For 4K 2160p, render on a dedicated OffscreenCanvas to avoid stalling the DOM compositor; blit throttled preview
+  const is4k = Math.max(hudOut.OW, hudOut.OH) >= 2160;
+  const encCanvas = (is4k && typeof OffscreenCanvas !== 'undefined')
+    ? new OffscreenCanvas(hudOut.OW, hudOut.OH)
+    : canvas;
+  const encCtx = encCanvas === canvas ? ctx : encCanvas.getContext('2d');
+  if (encCanvas === canvas) {
+    canvas.width = hudOut.OW; canvas.height = hudOut.OH;
+  } else {
+    // Keep UI preview crisp without keeping an 8.3MP DOM canvas backing store active
+    canvas.width = Math.min(hudOut.OW, 1280);
+    canvas.height = Math.round((canvas.width * hudOut.OH) / hudOut.OW);
+  }
+  encCtx.imageSmoothingEnabled = true;
+  encCtx.imageSmoothingQuality = 'high';
+
   const writable = opts.fileHandle ? await opts.fileHandle.createWritable() : null;
   const target = writable ? new StreamTarget(writable, { chunked: true }) : new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: writable ? false : 'in-memory' }), target });
-  const vSrc = new CanvasSource(canvas, { codec, bitrate, keyFrameInterval: 2, latencyMode: 'quality' });
+  const vSrc = new CanvasSource(encCanvas, {
+    codec,
+    bitrate: encSpec.bitrate,
+    hardwareAcceleration: encSpec.hardwareAcceleration,
+    keyFrameInterval: 1,
+    latencyMode: 'quality',
+  });
   output.addVideoTrack(vSrc, { frameRate: fps });
 
   let aSrc = null, aIter = null, aNext = null, aMetaSent = false, aConfig = null;
@@ -220,7 +265,13 @@ export async function renderVideo(opts) {
   if (clips.length) {
     const hTarget = new BufferTarget();
     const hOut = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: hTarget });
-    const hSrc = new CanvasSource(canvas, { codec, bitrate, keyFrameInterval: 2 });
+    const hSrc = new CanvasSource(encCanvas, {
+      codec,
+      bitrate: encSpec.bitrate,
+      hardwareAcceleration: encSpec.hardwareAcceleration,
+      keyFrameInterval: 1,
+      latencyMode: 'quality',
+    });
     hOut.addVideoTrack(hSrc, { frameRate: fps });
     let hAud = null;
     if (aSrc) { hAud = new EncodedAudioPacketSource(vid.audioCodec); hOut.addAudioTrack(hAud); }
@@ -259,14 +310,20 @@ export async function renderVideo(opts) {
       if (signal?.aborted) { canceled = true; break; }
       if (m >= snaps.length) break;
       const snap = snaps[m];
-      hudOut.drawBase(ctx, wc.canvas);
-      hudOut.render(ctx, stateAt(m, snap));
+      encCtx.setTransform(1, 0, 0, 1, 0, 0);
+      encCtx.globalAlpha = 1;
+      encCtx.shadowBlur = 0;
+      hudOut.drawBase(encCtx, wc.canvas);
+      hudOut.render(encCtx, stateAt(m, snap));
+      if (encCanvas !== canvas && (m === 0 || m % 6 === 0 || m === snaps.length - 1)) {
+        ctx.drawImage(encCanvas, 0, 0, canvas.width, canvas.height);
+      }
       lastTs = wc.timestamp;
       await pumpAudio(wc.timestamp + 0.5);
       await vSrc.add(snap.t, wc.duration || 1 / fps);
       const sp = hl?.spans.find(c => m >= c.start && m <= c.end);
       if (sp) {                   // CanvasSource.add captured the main frame already; add the banner/fade on top
-        hudOut.highlight(ctx, sp, snap.t - sp.t0, sp.t1 - snap.t - 1 / fps);
+        hudOut.highlight(encCtx, sp, snap.t - sp.t0, sp.t1 - snap.t - 1 / fps);
         await hl.src.add(sp.at + snap.t - sp.t0, wc.duration || 1 / fps);
       }
       m++;
@@ -284,8 +341,13 @@ export async function renderVideo(opts) {
   // the highlight's fade-out is drawn on this canvas: without a redraw a clip ending on the last frame leaves it black
   if (hl && lastTs !== null) {
     const last = await grabFrame(vid, lastTs);
-    if (last) { hudOut.drawBase(ctx, last); hudOut.render(ctx, stateAt(m - 1, snaps[m - 1])); }
+    if (last) {
+      hudOut.drawBase(encCtx, last);
+      hudOut.render(encCtx, stateAt(m - 1, snaps[m - 1]));
+      if (encCanvas !== canvas) ctx.drawImage(encCanvas, 0, 0, canvas.width, canvas.height);
+    }
   }
+  if (encCanvas !== canvas) { encCanvas.width = 0; encCanvas.height = 0; }
 
   const names = cfg.players.map(p => p.name);
   const round2 = v => +v.toFixed(2);

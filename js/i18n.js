@@ -12,7 +12,7 @@ const DICT = {
 
     'sport.select': 'Môn thể thao',
     'quality.select': 'Chất lượng xuất video (Bitrate & Độ nét)',
-    'quality.ultra': '💎 Rất cao / Gốc (Bitrate 25-35 Mbps, Nét căng - Khuyên dùng GPU)',
+    'quality.ultra': '💎 Rất cao / Gốc (4K 2160p lên tới 95 Mbps · Theo nguồn - Khuyên dùng GPU)',
     'quality.high': '🌟 Tiêu chuẩn cao (Bitrate 12-18 Mbps, Cân bằng)',
     'quality.medium': '⚡ Tiết kiệm dung lượng (Bitrate 5-8 Mbps, Nhẹ)',
 
@@ -208,7 +208,7 @@ const DICT = {
 
     'sport.select': 'Sport',
     'quality.select': 'Render Output Quality',
-    'quality.ultra': '💎 Ultra / Native (25-35 Mbps, Crystal Clear - Recommended for GPU)',
+    'quality.ultra': '💎 Ultra / Native (Up to 95 Mbps @ 2160p 4K · Source-Matched - GPU)',
     'quality.high': '🌟 High Standard (12-18 Mbps, Balanced)',
     'quality.medium': '⚡ Medium (5-8 Mbps, Small file)',
 

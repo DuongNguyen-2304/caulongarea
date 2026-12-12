@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { Court, orderCorners, courtLines, applyH, SPORT_CONFIGS } from '../js/court.js';
 import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator } from '../js/players.js';
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
+import { bitrateFor, DEFAULT_CONFIG } from '../js/config.js';
+import { analyzeShuttle } from '../js/rally.js';
 import {
   createDefaultLiveState,
   addPoint,
@@ -467,6 +469,78 @@ async function runAll() {
     s = addHighlight(s, { reason: 'audio', label: 'Smash cực mạnh' });
     assert.strictEqual(s.highlights[0].reason, 'audio');
     assert.strictEqual(s.highlights[0].label, 'Smash cực mạnh');
+  });
+
+  // --------------------------------------------------------------------------
+  console.log('\nSUITE 7: Auto Court-End Swap, 2160p Bitrate & Smash Speed');
+  // --------------------------------------------------------------------------
+
+  test('PlayerTracker: auto-detects court end swap when opposing shirts switch halves', () => {
+    const corners = [[0, 0], [610, 0], [610, 1340], [0, 1340]];
+    const court = new Court(corners, 'behind', null, 'badminton');
+    const yellowShirt = new Float32Array(16); yellowShirt[5] = 1.0; // Hue yellow
+    const blueShirt = new Float32Array(16); blueShirt[11] = 1.0;  // Hue blue
+
+    const cfg = {
+      tracking: { maxSpeed: 7, maxJump: 1.5, lostTtl: 1.0 },
+      smoothing: { posAlpha: 0.45, tagAlpha: 0.25 },
+      players: [
+        { name: 'Phuc Thinh', color: '#FFC400', team: 'A', side: 'far', hist: yellowShirt },
+        { name: 'Opponent', color: '#00E5FF', team: 'B', side: 'near', hist: blueShirt },
+      ],
+    };
+    const tracker = new PlayerTracker(cfg, court, 30);
+    assert.strictEqual(tracker.players[0].half, 0, 'Initially Phuc Thinh starts far (half=0)');
+    assert.strictEqual(tracker.players[1].half, 1, 'Initially Opponent starts near (half=1)');
+
+    // 1) Initial rally frames on original sides
+    for (let f = 0; f < 4; f++) {
+      tracker.update([
+        { tid: 1, box: [280, 180, 330, 300], score: 0.9, hist: yellowShirt },
+        { tid: 2, box: [270, 900, 340, 1080], score: 0.9, hist: blueShirt },
+      ], f * 0.1);
+    }
+    assert.strictEqual(tracker.players[0].half, 0);
+
+    // 2) Players swap ends: yellow shirt now stands near (y=900..1080), blue shirt far (y=180..300)
+    for (let f = 4; f < 16; f++) {
+      tracker.update([
+        { tid: 10, box: [280, 180, 330, 300], score: 0.9, hist: blueShirt },
+        { tid: 11, box: [270, 900, 340, 1080], score: 0.9, hist: yellowShirt },
+      ], f * 0.1);
+    }
+    assert.strictEqual(tracker.players[0].half, 1, 'Auto swap must move Phuc Thinh to near half (1)');
+    assert.strictEqual(tracker.players[1].half, 0, 'Auto swap must move Opponent to far half (0)');
+    assert.ok(tracker.swaps.length === 1, 'Should record automatic court swap event');
+    assert.strictEqual(tracker.players[0].trackId, 11, 'Phuc Thinh must lock onto track 11 (yellow near)');
+  });
+
+  test('Config: 2160p 4K ultra scales up bitrate cleanly and preserves source bitrate', () => {
+    const br1080 = bitrateFor(1920, 1080, 30, 'ultra', 22e6);
+    const br2160 = bitrateFor(3840, 2160, 60, 'ultra', 65e6);
+    assert.ok(br1080 >= 22e6 * 1.15, `1080p bitrate (${br1080}) must exceed 1.15x source bitrate`);
+    assert.ok(br2160 > 70e6 && br2160 <= 112.5e6, `2160p60 bitrate (${br2160}) must scale past 35Mbps cap for 4K clarity`);
+    assert.strictEqual(DEFAULT_CONFIG.model.file, 'models/yolo11s-pose.onnx', 'Default pose model must use accurate small variant');
+  });
+
+  test('Rally: captures sub-0.25s fast smash speeds and rejects bogus <35 km/h phantom hits', () => {
+    // Frame 0..39 at 30fps: fast smash at f=10 (far player court Y=2.8) to f=16 (near player court Y=9.5), T = 0.20s (< old 0.25s cutoff!)
+    const raw = Array.from({ length: 40 }, () => null);
+    const boxes = Array.from({ length: 40 }, () => [
+      [280, 140, 330, 260, 0, 3.0, 2.8],  // Far player (0)
+      [270, 820, 340, 1040, 1, 3.1, 9.5], // Near player (1)
+    ]);
+    // Pre-smash trajectory rising to far player's racket, then fast descending smash across net in 6 frames (0.20s)
+    raw[6] = [305, 320]; raw[7] = [305, 260]; raw[8] = [305, 200]; raw[9] = [305, 165];
+    raw[10] = [305, 155]; // Smash hit at far player upper body
+    raw[11] = [305, 270]; raw[12] = [305, 390]; raw[13] = [305, 510]; raw[14] = [305, 630]; raw[15] = [305, 750];
+    raw[16] = [305, 860]; // Return hit at near player!
+    raw[17] = [305, 740]; raw[18] = [305, 620]; raw[19] = [305, 500]; raw[20] = [305, 380];
+
+    const an = analyzeShuttle(raw, boxes, { fps: 30, width: 1280 });
+    const speeds = an.hits.map(h => h.speed).filter(Boolean);
+    assert.ok(speeds.some(s => s >= 150), `Fast 0.20s cross-court smash should compute realistic high speed, got: ${JSON.stringify(speeds)}`);
+    assert.ok(speeds.every(s => s >= 35), `Bogus slow <35 km/h speeds (like 18 km/h) must be filtered out, got: ${JSON.stringify(speeds)}`);
   });
 
   // --------------------------------------------------------------------------
