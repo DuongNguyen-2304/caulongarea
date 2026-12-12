@@ -86,7 +86,7 @@ const boxIou = (a, b) => {
 };
 
 export async function renderVideo(opts) {
-  const { vid, cfg, court, detector, shuttle, assist, seeds, canvas, onProgress, signal } = opts;
+  const { vid, cfg, court, detector, reid, shuttle, assist, seeds, canvas, onProgress, signal } = opts;
   const W = vid.width, H = vid.height, fps = vid.fps;
   const start = Math.max(0, opts.start || 0), end = Math.min(opts.end ?? vid.duration, vid.duration);
   const totalFrames = Math.max(1, Math.round((end - start) * fps));
@@ -147,7 +147,24 @@ export async function renderVideo(opts) {
     p1Ctx.drawImage(wc.canvas, 0, 0, W, H);
     if (n % stride === 0) {
       const dets = await detector.detect(p1Canvas, W, H, cfg.model.iou, rois);
-      tracker.update(bt.update(dets), t, p1Ctx);
+      const tracks = bt.update(dets);
+      if (reid && tracks.length > 0) {
+        try {
+          const inPlayIdx = [];
+          const cropBoxes = [];
+          for (let ti = 0; ti < tracks.length; ti++) {
+            const c = court.toCourt(...footPoint(tracks[ti]));
+            if (c && court.inPlay(c)) { inPlayIdx.push(ti); cropBoxes.push(tracks[ti].box); }
+          }
+          if (cropBoxes.length > 0) {
+            const embs = await reid.embedBatch(p1Canvas, cropBoxes);
+            for (let ei = 0; ei < inPlayIdx.length; ei++) {
+              if (embs[ei]) tracks[inPlayIdx[ei]].reid = embs[ei];
+            }
+          }
+        } catch (_) {}
+      }
+      tracker.update(tracks, t, p1Ctx);
       const mine = tracker.players.filter(p => p.visible && p.box).map(p => p.box);
       // someone else = a person standing off our court: one of our players the tracker lost for a moment (found by
       // YOLO, not assigned) made our own serve "theirs"

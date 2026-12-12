@@ -94,7 +94,8 @@ export class PoseDetector {
       inp[i] = rgba[j] / 255; inp[i + plane] = rgba[j + 1] / 255; inp[i + 2 * plane] = rgba[j + 2] / 255;
     }
     const out = await this.session.run({ [this.inputName]: new ort.Tensor('float32', inp, [1, 3, SIZE, SIZE]) });
-    const o = out[this.outputName].data, N = NUM_ANCHORS;
+    const outTensor = out[this.outputName];
+    const o = outTensor.data, dims = outTensor.dims || [1, 56, NUM_ANCHORS];
     const X = v => (v - px) / s + rx, Y = v => (v - py) / s + ry;
     // a crop cuts people at its edges: only drop if the center of mass of the person lies outside the ROI crop
     const cut = b => {
@@ -105,19 +106,41 @@ export class PoseDetector {
     };
 
     const cands = [];
-    for (let i = 0; i < N; i++) {
-      const score = o[4 * N + i];
-      if (score < MIN_CONF) continue;
-      const cx = o[i], cy = o[N + i], bw = o[2 * N + i], bh = o[3 * N + i];
-      const box = [X(cx - bw / 2), Y(cy - bh / 2), X(cx + bw / 2), Y(cy + bh / 2)];
-      if (cut(box)) continue;
-      const kps = new Float32Array(51);
-      for (let j = 0; j < 17; j++) {
-        kps[j * 3] = X(o[(5 + j * 3) * N + i]);
-        kps[j * 3 + 1] = Y(o[(6 + j * 3) * N + i]);
-        kps[j * 3 + 2] = o[(7 + j * 3) * N + i];
+    if (dims.length === 3 && dims[2] === 57) {
+      // YOLO26-pose end-to-end NMS-free output: [1, N, 57] = [x1, y1, x2, y2, score, cls, 17*(kx,ky,kconf)]
+      const N = dims[1];
+      for (let i = 0; i < N; i++) {
+        const off = i * 57;
+        const score = o[off + 4], cls = o[off + 5];
+        if (score < MIN_CONF || cls > 0.5) continue;
+        const box = [X(o[off]), Y(o[off + 1]), X(o[off + 2]), Y(o[off + 3])];
+        if (cut(box)) continue;
+        const kps = new Float32Array(51);
+        for (let j = 0; j < 17; j++) {
+          const ko = off + 6 + j * 3;
+          kps[j * 3] = X(o[ko]);
+          kps[j * 3 + 1] = Y(o[ko + 1]);
+          kps[j * 3 + 2] = o[ko + 2];
+        }
+        cands.push({ score, box, kps });
       }
-      cands.push({ score, box, kps });
+    } else {
+      // YOLO11-pose output: [1, 56, 8400] = [cx, cy, w, h, score, 17*(kx,ky,kconf)] transposed
+      const N = dims[2] || NUM_ANCHORS;
+      for (let i = 0; i < N; i++) {
+        const score = o[4 * N + i];
+        if (score < MIN_CONF) continue;
+        const cx = o[i], cy = o[N + i], bw = o[2 * N + i], bh = o[3 * N + i];
+        const box = [X(cx - bw / 2), Y(cy - bh / 2), X(cx + bw / 2), Y(cy + bh / 2)];
+        if (cut(box)) continue;
+        const kps = new Float32Array(51);
+        for (let j = 0; j < 17; j++) {
+          kps[j * 3] = X(o[(5 + j * 3) * N + i]);
+          kps[j * 3 + 1] = Y(o[(6 + j * 3) * N + i]);
+          kps[j * 3 + 2] = o[(7 + j * 3) * N + i];
+        }
+        cands.push({ score, box, kps });
+      }
     }
     for (const t of Object.values(out)) t.dispose?.();
     return cands;

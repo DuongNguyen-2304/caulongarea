@@ -60,6 +60,12 @@ export function torsoHist(ctx, box, kps = null) {
   return hist;
 }
 export const similarity = (a, b) => { let s = 0; for (let k = 0; k < 16; k++) s += Math.sqrt(a[k] * b[k]); return s; };
+export const cosSim = (a, b) => {
+  if (!a || !b || a.length !== b.length) return null;
+  let dot = 0;
+  for (let k = 0; k < a.length; k++) dot += a[k] * b[k];
+  return Math.max(0, Math.min(1, dot));
+};
 
 export function footPoint(det) {
   const [x1, y1, x2, y2] = det.box;
@@ -175,8 +181,9 @@ export class PlayerTracker {
     this.players = cfg.players.map((p, i) => ({
       idx: i, name: p.name, color: p.color, team: p.team,
       half: (p.side || (anchors[i][1] < netY ? 'far' : 'near')) === 'far' ? 0 : 1,
-      // shirt fingerprint: from the player card (named by the user) or learned from the first clean frames, then frozen
+      // shirt fingerprint + optional OSNet 512-D Re-ID embedding
       app: p.hist?.length === 16 ? Float32Array.from(p.hist) : null, appN: p.hist?.length === 16 ? APP_LEARN : 0, appSum: null,
+      reid: p.reid?.length === 512 ? Float32Array.from(p.reid) : null, reidN: p.reid?.length === 512 ? APP_LEARN : 0, reidSum: null,
       anchor: seeds[i] || anchors[i],
       pos: null, head: null, box: null, kps: null, trackId: null,
       vel: [0, 0],
@@ -217,9 +224,24 @@ export class PlayerTracker {
     return null;
   }
 
+  getReid(p) {
+    if (p.reid) return p.reid;
+    if (p.reidN >= 6 && p.reidSum) {
+      let n = 0;
+      for (let k = 0; k < p.reidSum.length; k++) n += p.reidSum[k] * p.reidSum[k];
+      n = Math.sqrt(n) || 1;
+      return p.reidSum.map(v => v / n);
+    }
+    return null;
+  }
+
   sim(p, d) {
     const app = this.getApp(p);
-    return app && d.hist ? similarity(app, d.hist) : null;
+    const shirtS = app && d.hist ? similarity(app, d.hist) : null;
+    const pReid = this.getReid(p);
+    const reidS = pReid && d.reid ? cosSim(pReid, d.reid) : null;
+    if (shirtS !== null && reidS !== null) return 0.40 * shirtS + 0.60 * reidS;
+    return reidS ?? shirtS;
   }
 
   /** Chỉ dựa vào màu áo nếu 2 người chơi cùng sân mặc đồ khác màu rõ rệt */
@@ -421,14 +443,26 @@ export class PlayerTracker {
       if (assigned.has(p.idx)) this.apply(p, dets[assigned.get(p.idx)], t);
       else p.visible = false;
     }
-    // learn a shirt fingerprint once (clean, non-overlapping frames only), then freeze it — no drift after swaps
+    // learn a shirt fingerprint & OSNet Re-ID embedding once (clean, non-overlapping frames only), then freeze
     for (const [pi, di] of assigned) {
       const p = this.players[pi], d = dets[di];
-      if (p.appN >= APP_LEARN || !d.hist) continue;
-      if (dets.some((o, oi) => oi !== di && iou(o.box, d.box) > 0.02)) continue;
-      p.appSum ||= new Float32Array(16);
-      for (let k = 0; k < 16; k++) p.appSum[k] += d.hist[k];
-      if (++p.appN === APP_LEARN) p.app = p.appSum.map(v => v / APP_LEARN);
+      const isolated = !dets.some((o, oi) => oi !== di && iou(o.box, d.box) > 0.02);
+      if (!isolated) continue;
+      if (p.appN < APP_LEARN && d.hist) {
+        p.appSum ||= new Float32Array(16);
+        for (let k = 0; k < 16; k++) p.appSum[k] += d.hist[k];
+        if (++p.appN === APP_LEARN) p.app = p.appSum.map(v => v / APP_LEARN);
+      }
+      if (p.reidN < APP_LEARN && d.reid) {
+        p.reidSum ||= new Float32Array(d.reid.length);
+        for (let k = 0; k < d.reid.length; k++) p.reidSum[k] += d.reid[k];
+        if (++p.reidN === APP_LEARN) {
+          let norm = 0;
+          for (let k = 0; k < p.reidSum.length; k++) norm += p.reidSum[k] * p.reidSum[k];
+          norm = Math.sqrt(norm) || 1;
+          p.reid = p.reidSum.map(v => v / norm);
+        }
+      }
     }
     return this.players;
   }

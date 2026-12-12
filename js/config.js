@@ -4,8 +4,8 @@ export const DEFAULT_CONFIG = {
   quality: 'ultra', // 'ultra' (gốc/4K 2160p), 'high' (tiêu chuẩn), 'medium' (tiết kiệm)
   players: [],     // never preset: cards come from detection on the user's own clip
   court: { orientation: 'behind', marginM: 1.2, showGuidelines: true },
-  rev: 2,          // saved configs below this get the migration in loadConfig()
-  model: { file: 'models/yolo11s-pose.onnx', conf: 0.25, iou: 0.5, stride: 2, assist: true }, // default: Small pose + WASB assist for crisp tracking & smashes
+  rev: 3,          // saved configs below this get the migration in loadConfig()
+  model: { file: 'models/yolo26s-pose.onnx', conf: 0.25, iou: 0.5, stride: 2, assist: true, reid: true }, // default: YOLO26s-pose + OSNet Re-ID + WASB assist
   tracking: { maxSpeed: 7, maxJump: 1.5, lostTtl: 1.0 },
   stamina: { start: 100, drainPerMeter: 0.25, min: 5 },
   stats: { deadbandM: 0.15 },
@@ -66,6 +66,12 @@ export function loadConfig() {
     if ((saved.rev ?? 0) < 2) {
       if (saved.model?.file === 'models/yolo11n-pose.onnx') saved.model.file = 'models/yolo11s-pose.onnx';
       if (saved.model) saved.model.assist = true;
+    }
+    if ((saved.rev ?? 0) < 3 && saved.model) {
+      if (saved.model.file === 'models/yolo11n-pose.onnx' || saved.model.file === 'models/yolo11s-pose.onnx') {
+        saved.model.file = 'models/yolo26s-pose.onnx';
+      }
+      if (saved.model.reid === undefined) saved.model.reid = true;
     }
     return merge(clone(DEFAULT_CONFIG), { ...saved, rev: DEFAULT_CONFIG.rev });
   } catch { return clone(DEFAULT_CONFIG); }

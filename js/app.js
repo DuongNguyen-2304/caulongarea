@@ -1,6 +1,7 @@
 ﻿import { DEFAULT_CONFIG, loadConfig, saveConfig, importConfig, loadCorners, saveCorners } from './config.js';
 import { openVideo, grabFrame, renderVideo } from './pipeline.js';
 import { PoseDetector } from './detector.js';
+import { ReIdEmbedder } from './reid.js';
 import { ShuttleTracker, WasbTracker } from './shuttle.js';
 import { footPoint, torsoHist, similarity } from './players.js';
 import { Court, orderCorners, setSport } from './court.js';
@@ -17,9 +18,10 @@ const $ = id => document.getElementById(id);
 const PALETTE = ['#00E5FF', '#FF3D7F', '#FFC400', '#7CFF4F', '#B388FF', '#FF9100'];
 const SHUTTLE_MODEL = 'models/tracknetv3.onnx';
 const ASSIST_MODEL = 'models/wasb.onnx';
+const REID_MODEL = 'models/osnet_x0_25_msmt17.onnx';
 const state = {
   cfg: loadConfig(), vid: null, frame: null, frameT: 0,
-  detector: null, detectorUrl: null, shuttle: null, assist: null,
+  detector: null, detectorUrl: null, reid: null, shuttle: null, assist: null,
   dets: [], hl: -1, busy: false, abort: null,
 };
 const stage = new Stage($('stage'), { onChange: onCourtChange });
@@ -248,6 +250,7 @@ function playerFromDet(d, i, prev) {
     avatar: crop(state.frame, d.box, 'avatar'),
     seed: cPt.map(v => +v.toFixed(3)), seedT: state.frameT, detIndex: i,
     hist: Array.from(torsoHist(state.frame.getContext('2d'), d.box, d.kps) || []).map(v => +v.toFixed(4)),
+    reid: d.reid || null,
   };
 }
 
@@ -277,6 +280,7 @@ async function detectPlayersNow() {
   activate('players');
   try {
     const det = await getDetector('assign-status');
+    const reid = state.cfg.model.reid !== false ? await getReid('assign-status') : null;
     setStatus('assign-status', () => t('detecting'));
     const { width: W, height: H } = state.frame;
     const raw = await det.detect(state.frame, W, H, state.cfg.model.iou, court.farTiles(W, H));
@@ -286,6 +290,12 @@ async function detectPlayersNow() {
       return { ...d, foot: f, court: c };
     });
     const inCourt = dets.filter(d => d.court && court.inPlay(d.court));
+    if (reid && inCourt.length > 0) {
+      try {
+        const embs = await reid.embedBatch(state.frame, inCourt.map(d => d.box));
+        inCourt.forEach((d, idx) => { if (embs[idx]) d.reid = Array.from(embs[idx], v => +v.toFixed(5)); });
+      } catch {}
+    }
 
     // Group candidates by court side
     const farDets = inCourt.filter(d => court.isFar(d.court));
@@ -706,6 +716,14 @@ async function getAssist(statusId) {
   setStatus(statusId, '');
   return state.assist;
 }
+async function getReid(statusId) {
+  if (state.reid) return state.reid;
+  try {
+    state.reid = await ReIdEmbedder.create(REID_MODEL, p => setStatus(statusId, () => `Đang tải OSNet Re-ID ${(p * 100).toFixed(0)}%`));
+    setStatus(statusId, '');
+  } catch { state.reid = null; }
+  return state.reid;
+}
 
 // ------------------------------------------------------------------ score review (pipeline pauses here)
 const BY = { box: 'rv.by.box', serve: 'rv.by.serve', land: 'rv.by.land', last: 'rv.by.last' };
@@ -857,10 +875,11 @@ $('btn-render').onclick = async () => {
   window.addEventListener('beforeunload', onBeforeUnload);
   try {
     await state.fontsReady;
+    const cfg = structuredClone(state.cfg);
     const detector = await getDetector('render-status');
+    const reid = cfg.model?.reid !== false ? await getReid('render-status') : null;
     const shuttle = state.cfg.render.shuttle ? await getShuttle('render-status') : null;
     const assist = shuttle && state.cfg.model.assist ? await getAssist('render-status') : null;
-    const cfg = structuredClone(state.cfg);
     const seeds = {};
     cfg.players.forEach((p, i) => {
       if (p.seed) {
@@ -870,7 +889,7 @@ $('btn-render').onclick = async () => {
     });
     const res = await renderVideo({
       vid: state.vid, cfg, court: new Court(stage.points, cfg.court.orientation, cfg.court.marginM, cfg.sport),
-      detector, shuttle, assist, seeds, start, end, canvas: out, fileHandle, signal: state.abort.signal,
+      detector, reid, shuttle, assist, seeds, start, end, canvas: out, fileHandle, signal: state.abort.signal,
       review: cfg.score.enabled && cfg.score.review ? reviewScore : null,
       onProgress: p => {
         $('bar').style.width = `${Math.min(100, p.frac * 100).toFixed(1)}%`;

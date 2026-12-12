@@ -520,7 +520,33 @@ async function runAll() {
     const br2160 = bitrateFor(3840, 2160, 60, 'ultra', 65e6);
     assert.ok(br1080 >= 22e6 * 1.15, `1080p bitrate (${br1080}) must exceed 1.15x source bitrate`);
     assert.ok(br2160 > 70e6 && br2160 <= 112.5e6, `2160p60 bitrate (${br2160}) must scale past 35Mbps cap for 4K clarity`);
-    assert.strictEqual(DEFAULT_CONFIG.model.file, 'models/yolo11s-pose.onnx', 'Default pose model must use accurate small variant');
+    assert.strictEqual(DEFAULT_CONFIG.model.file, 'models/yolo26s-pose.onnx', 'Default pose model must use SOTA YOLO26s-pose');
+    assert.strictEqual(DEFAULT_CONFIG.model.reid, true, 'OSNet Deep Re-ID must be enabled by default');
+  });
+
+  test('PlayerTracker: OSNet 512-D Re-ID locks identity even when teammates wear identical shirts', () => {
+    const corners = [[0, 0], [610, 0], [610, 1340], [0, 1340]];
+    const court = new Court(corners, 'behind', null, 'badminton');
+    const sameWhite = new Float32Array(16); sameWhite[2] = 1.0;
+    const vecA = new Float32Array(512); vecA[0] = 1.0; // Player A orthogonal unit feature
+    const vecB = new Float32Array(512); vecB[1] = 1.0; // Player B orthogonal unit feature
+
+    const cfg = {
+      tracking: { maxSpeed: 7, maxJump: 1.5, lostTtl: 1.0 },
+      smoothing: { posAlpha: 0.45, tagAlpha: 0.25 },
+      players: [
+        { name: 'Near A', color: '#00E5FF', team: 'B', side: 'near', hist: sameWhite, reid: vecA },
+        { name: 'Near B', color: '#FF3D7F', team: 'B', side: 'near', hist: sameWhite, reid: vecB },
+      ],
+    };
+    const tracker = new PlayerTracker(cfg, court, 30);
+    // Both tracks close together near center, equal shirt histogram, ONLY Re-ID separates them
+    tracker.update([
+      { tid: 1, box: [290, 900, 330, 1080], score: 0.9, hist: sameWhite, reid: vecB },
+      { tid: 2, box: [280, 900, 320, 1080], score: 0.9, hist: sameWhite, reid: vecA },
+    ], 0);
+    assert.strictEqual(tracker.players[0].trackId, 2, 'Near A must match track 2 via OSNet Re-ID vector A');
+    assert.strictEqual(tracker.players[1].trackId, 1, 'Near B must match track 1 via OSNet Re-ID vector B');
   });
 
   test('Rally: captures sub-0.25s fast smash speeds and rejects bogus <35 km/h phantom hits', () => {

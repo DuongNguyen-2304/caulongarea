@@ -13,11 +13,11 @@
   <script src="coi-serviceworker.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sports HUD AI - Tạo Video Thể Thao Phong Cách Truyền Hình (Cầu lông · Pickleball · Tennis)</title>
-  <link rel="stylesheet" href="css/style.css?v=20261212a">
+  <link rel="stylesheet" href="css/style.css?v=20261212b">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bebas+Neue&display=swap" rel="stylesheet">
-  <script type="module" src="js/app.js?v=20261212a"></script>
+  <script type="module" src="js/app.js?v=20261212b"></script>
 </head>
 <body>
   <div id="browser-warn" class="browser-warn" role="alert" hidden>
@@ -187,7 +187,8 @@
 
     <h2 data-i18n="privacy.credits"></h2>
     <ul class="plain">
-      <li>YOLO11-pose — Ultralytics (AGPL-3.0)</li>
+      <li>YOLO26-pose &amp; YOLO11-pose — Ultralytics (AGPL-3.0)</li>
+      <li>OSNet x0.25 Re-ID — Torchreid / Kornia (MIT)</li>
       <li>TrackNetV3 — qaz812345/TrackNetV3 (MIT)</li>
       <li>WASB — nttcom/WASB-SBDT (MIT)</li>
       <li>onnxruntime-web (MIT) · Mediabunny (MPL-2.0)</li>
@@ -308,6 +309,8 @@
         <div class="row">
           <label><span data-i18n="model"></span>
             <select id="model">
+              <option value="models/yolo26s-pose.onnx" data-i18n="model.26s"></option>
+              <option value="models/yolo26n-pose.onnx" data-i18n="model.26n"></option>
               <option value="models/yolo11s-pose.onnx" data-i18n="model.s"></option>
               <option value="models/yolo11n-pose.onnx" data-i18n="model.n"></option>
             </select>
