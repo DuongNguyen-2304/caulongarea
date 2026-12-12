@@ -192,7 +192,7 @@ export async function renderVideo(opts) {
       const k = p.kps, bh = Math.max(1, p.box[3] - p.box[1]);
       const shYs = [5, 6].filter(j => k[j * 3 + 2] > 0.30).map(j => k[j * 3 + 1]);
       const wrYs = [9, 10].filter(j => k[j * 3 + 2] > 0.25).map(j => k[j * 3 + 1]);
-      if (shYs.length && wrYs.length && Math.min(...wrYs) < Math.min(...shYs) - 0.04 * bh) {
+      if (shYs.length && wrYs.length && Math.min(...wrYs) <= Math.min(...shYs)) {
         framePose[p.idx] = { wristAboveShoulder: true };
       }
     }
@@ -222,7 +222,7 @@ export async function renderVideo(opts) {
 
   const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y), court3D: court, poseHints }) : null;
   // rallies from serve to serve (players' positions vs the service lines) when serves were found; else hit chains
-  const serves = an ? detectServes(boxes, { fps }) : [];
+  const serves = an ? detectServes(boxes, { fps, an }) : [];
   if (serves.length >= 2) an.rallies = ralliesFromServes(an, serves, boxes, fps);
   if (an) markSmashes(an, boxes, fps, cfg.render.smash.minKmh, poseHints);
   const metrics = snaps.length ? playerMetrics(snaps, an?.rallies, fps, cfg.tracking.maxSpeed, cfg) : null;

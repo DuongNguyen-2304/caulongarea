@@ -140,11 +140,12 @@ export function isSeatedSpectator(det, court) {
   // 1. Tỷ lệ thân người ngồi ghế (hình vuông hoặc bè ngang)
   if (aspect < (isTennis ? 1.25 : 1.38)) return true;
 
-  // 2. Kiểm tra pose: nếu có keypoints, người ngồi không có mắt cá chân duỗi thẳng
+  // 2. Kiểm tra pose: nếu có keypoints ngoài sân mà không có cả đầu gối lẫn mắt cá chân (bị che bởi ghế/biển quảng cáo) -> khán giả/trọng tài ngồi
   const k = det.kps;
   if (k) {
     const ankleMax = Math.max(k[L_ANKLE * 3 + 2] || 0, k[R_ANKLE * 3 + 2] || 0);
     const kneeMax = Math.max(k[L_KNEE * 3 + 2] || 0, k[R_KNEE * 3 + 2] || 0);
+    if (ankleMax < 0.22 && kneeMax < 0.30) return true;
     if (ankleMax < 0.25 && kneeMax < 0.35 && aspect < 1.60) return true;
   }
 
@@ -255,11 +256,18 @@ export class PlayerTracker {
 
   /** true when d clearly does not match p: either looks much more like partner or totally unlike p's shirt */
   vetoed(p, d) {
+    const app = this.getApp(p);
+    const shirtS = app && d.hist ? similarity(app, d.hist) : null;
+    // Khóa cứng màu áo: nếu khác hẳn màu áo VĐV (vd trọng tài biên áo xanh lá vs VĐV áo xanh dương),
+    // loại bỏ ngay bất kể điểm OSNet Re-ID giữa 2 người mặc đồ thể thao có tương đồng
+    if ((p.app || p.appN >= 12) && shirtS !== null && shirtS < 0.34) {
+      return true;
+    }
+
     const mine = this.sim(p, d);
     if (mine === null) return false;
 
-    // 1. Phạt nếu ứng viên có màu áo hoàn toàn khác biệt với VĐV (đã xác định từ đầu hoặc đã học)
-    // Ví dụ VĐV mặc áo xanh đậm, còn ứng viên là khán giả mặc áo trắng/vàng/đỏ (mine < 0.28)
+    // 1. Phạt nếu ứng viên khác biệt hoàn toàn với VĐV (đã xác định từ đầu hoặc đã học)
     if ((p.app || p.appN >= 15) && mine < 0.28) {
       return true;
     }

@@ -9,7 +9,7 @@ import { Court, orderCorners, courtLines, applyH, SPORT_CONFIGS } from '../js/co
 import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator } from '../js/players.js';
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
 import { bitrateFor, DEFAULT_CONFIG } from '../js/config.js';
-import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes, shuttleStateAt } from '../js/rally.js';
+import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes, shuttleStateAt, detectServes } from '../js/rally.js';
 import {
   createDefaultLiveState,
   addPoint,
@@ -787,7 +787,7 @@ async function runAll() {
     assert.strictEqual(netHit.smash, false, 'Net fault must never be classified as smash');
 
     const st = shuttleStateAt(an, netHit.frame + 1, fps, 1.0);
-    assert.strictEqual(st.speedLabel?.netFault, true, 'HUD speedLabel must carry netFault=true');
+    assert.strictEqual(st.speedLabel, null, 'Net fault badge display must be suppressed (no NET or DRIVE badge)');
   });
 
   test('playerMetrics: accumulates MOVE/STA only inside live rallies, bounds RALLY at r.end, and filters 1-frame TOP spikes', () => {
@@ -837,6 +837,91 @@ async function runAll() {
     const intermission = shuttleStateAt(an, 90, 30, 1.0);
     assert.strictEqual(intermission.live, false);
     assert.ok(intermission.idleSecs > 2.0, `Expected idleSecs > 2.0s after rally end, got ${intermission.idleSecs}`);
+  });
+
+  // --------------------------------------------------------------------------
+  // SUITE 10: Line-Judge Veto, Mid-Air Reject, Soft-Lift Cap, Jump Smash & Serve
+  // --------------------------------------------------------------------------
+  console.log('\n--- Suite 10: Line-Judge Veto, Mid-Air Reject, Soft-Lift Cap & Jump Smash ---');
+
+  test('PlayerTracker: shirt-color veto blocks lime-green line judge even with similar OSNet Re-ID vector', () => {
+    const corners = [[0, 0], [610, 0], [610, 1340], [0, 1340]];
+    const court = new Court(corners, 'behind', null, 'badminton');
+    const blueShirt = new Float32Array(16); blueShirt[7] = 1.0;
+    const greenShirt = new Float32Array(16); greenShirt[5] = 1.0;
+    const sharedReid = new Float32Array(512); sharedReid[0] = 0.8; sharedReid[1] = 0.6;
+
+    const cfg = {
+      tracking: { maxSpeed: 7, maxJump: 1.5, lostTtl: 1.0 },
+      smoothing: { posAlpha: 0.45, tagAlpha: 0.25 },
+      players: [{ name: 'Hai Dang', color: '#2E9BFF', team: 'A', side: 'far', hist: blueShirt, reid: sharedReid }],
+    };
+    const tracker = new PlayerTracker(cfg, court, 30, { 0: [0.5, 4.0] });
+    // Occluded ankles behind perimeter board for seated line judge outside sideline (-0.5m)
+    const kpsNoAnkle = new Float32Array(51);
+    kpsNoAnkle[5 * 3 + 2] = 0.9; kpsNoAnkle[6 * 3 + 2] = 0.9;
+    assert.strictEqual(isSeatedSpectator({ box: [10, 100, 60, 220], court: [-0.5, 4.0], kps: kpsNoAnkle }, court), true,
+      'Seated official outside sideline with occluded knees/ankles must be flagged');
+
+    // Even if inside playable margin and sharing OSNet similarity, green shirt must be vetoed against blue jersey
+    const greenCand = { tid: 99, box: [10, 100, 70, 260], foot: [40, 260], court: [0.4, 4.0], hist: greenShirt, reid: sharedReid };
+    assert.strictEqual(tracker.vetoed(tracker.players[0], greenCand), true,
+      'Hard shirt-color mismatch must veto candidate regardless of OSNet similarity');
+  });
+
+  test('Rally: rejects high mid-air ceiling turns (>1.5*bh above player) and caps parabolic lifts cleanly', () => {
+    const fps = 30, W = 3840; // 4K (k = 3)
+    const boxes = Array.from({ length: 45 }, () => [
+      [1500, 1100, 1650, 1460, 0, 3.0, 3.5],  // Far player bh=360px
+      [2100, 1200, 2340, 1820, 1, 3.2, 9.5],  // Near player bh=620px
+    ]);
+    const raw = Array.from({ length: 45 }, () => null);
+    // Gentle lift from near player (f=6) arcing high up into ceiling curtain (y=320px at f=14, >780px above far player head!)
+    for (let f = 6; f <= 26; f++) {
+      const u = (f - 6) / 20;
+      const x = 2220 - 650 * u;
+      const y = 1320 + (1160 - 1320) * u - 920 * 4 * u * (1 - u); // arcs up to y=320px in front of curtain!
+      raw[f] = [x, y];
+    }
+    const an = analyzeShuttle(raw, boxes, { fps, width: W });
+    // No phantom hit should be attributed to far player while shuttle is way up at y=320 near ceiling
+    const ceilingHits = an.hits.filter(h => h.frame >= 11 && h.frame <= 20 && raw[h.frame][1] < 700);
+    assert.strictEqual(ceilingHits.length, 0, `No hit should be triggered in high mid-air near ceiling, got: ${JSON.stringify(ceilingHits)}`);
+    // If paired across court, speed on high parabolic lift must be capped (<= 155 km/h), never 287 km/h
+    assert.ok(an.hits.every(h => !h.speed || h.speed <= 155), `High parabolic lift must never exceed 155 km/h, got: ${JSON.stringify(an.hits)}`);
+  });
+
+  test('detectServes & markSmashes: does not split active clear rallies and catches jump-smash with poseHints', () => {
+    const fps = 30;
+    // Players briefly slow (< 0.35 m/s) during f=25..50 while watching a high clear fly across the court
+    const boxes = Array.from({ length: 80 }, (_, f) => {
+      const x0 = f < 25 ? 2.5 + (f / 25) * 0.5 : (f <= 50 ? 3.0 : 3.0 - (f - 50) * 0.05);
+      const y0 = 3.2;
+      const y1 = 8.8; // near short service line
+      return [
+        [280, 150, 330, 270, 0, x0, y0],
+        [270, 500, 350, 720, 1, 3.0, y1],
+      ];
+    });
+    const pos = Array.from({ length: 80 }, (_, f) => (f >= 20 && f <= 60 ? [300 + (f - 20) * 6, 200] : null));
+    const an = { pos, width: 1280, hits: [{ frame: 18, player: 1, court: [3.0, 8.8], speed: 84 }], rallies: [] };
+    const serves = detectServes(boxes, { fps, an });
+    assert.strictEqual(serves.length, 0, `detectServes must ignore quiet player stances while shuttle is actively flying, got: ${JSON.stringify(serves)}`);
+
+    // Jump-smash with poseHints (wrist above shoulder) and 85 km/h floor-estimate over 0.45s
+    const anJump = {
+      pos: Array.from({ length: 30 }, () => [300, 340]),
+      hits: [
+        { frame: 5, player: 0, court: [3.0, 3.0], speed: 70 },
+        { frame: 15, player: 1, court: [3.0, 8.5], speed: 85 },
+        { frame: 28, player: 0, court: [3.0, 3.2], speed: null },
+      ],
+      rallies: [{ hits: [{ frame: 5 }, { frame: 15 }, { frame: 28 }], serve: { frame: 5 } }],
+    };
+    const boxJump = Array.from({ length: 30 }, () => [[280, 140, 330, 260, 0, 3.0, 3.0], [270, 320, 350, 520, 1, 3.0, 8.5]]);
+    const poseHints = Array.from({ length: 30 }, (_, f) => (f === 14 ? { 1: { wristAboveShoulder: true } } : {}));
+    markSmashes(anJump, boxJump, fps, 100, poseHints);
+    assert.strictEqual(anJump.hits[1].smash, true, 'Jump smash with poseHints wristAboveShoulder must trigger smash=true');
   });
 
   // --------------------------------------------------------------------------
