@@ -541,41 +541,49 @@ export class HudRenderer {
     ctx.restore();
   }
 
-  // ---------------------------------------------------------------- shuttle: high-contrast reticle + tapered comet trail + speed badge
+  // ---------------------------------------------------------------- shuttle: subtle faint circle (default) or bright neon ring + optional comet trail
   shuttle(ctx, sh, badge) {
     const s = this.s;
-    if (this.cfg.render.shuttleMark !== false) {
-      if (sh.trail?.length >= 2) {
+    const r = this.cfg.render;
+    if (r.shuttleMark !== false) {
+      const style = r.shuttleStyle || 'faint';
+      if (r.shuttleTrail === true && sh.trail?.length >= 2) {
         ctx.save();
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
         const pts = sh.trail, n = pts.length - 1;
         for (let k = 0; k < n; k++) {
           const t = (k + 1) / n;
           const [x0, y0] = pts[k], [x1, y1] = pts[k + 1];
-          if (t > 0.55) {
+          if (style === 'neon' && t > 0.55) {
             ctx.strokeStyle = `rgba(${DARK},${(0.42 * t).toFixed(2)})`;
             ctx.lineWidth = Math.max((1.8 + 3.4 * t) * s, 2);
             ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
           }
-          ctx.strokeStyle = rgba(this.th.accent, +(0.12 + 0.62 * t * t).toFixed(2));
-          ctx.lineWidth = Math.max((1.0 + 2.6 * t) * s, 1.2);
+          ctx.strokeStyle = rgba(this.th.accent, +(0.10 + (style === 'neon' ? 0.62 : 0.36) * t * t).toFixed(2));
+          ctx.lineWidth = Math.max((1.0 + (style === 'neon' ? 2.6 : 1.6) * t) * s, 1.2);
           ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
         }
         ctx.restore();
       }
       if (sh.pos) {
-        const [x, y] = sh.pos, r = 14 * s;
+        const [x, y] = sh.pos, rad = (style === 'neon' ? 14 : 13) * s;
         ctx.save();
-        // Outer dark halo ensures clear visibility on white net tape and bright YONEX banners in 4K
-        ctx.strokeStyle = `rgba(${DARK},0.72)`;
-        ctx.lineWidth = Math.max(4.0 * s, 2.5);
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
-        // Crisp glowing neon ring
-        ctx.fillStyle = rgba(this.th.accent, 0.14);
-        ctx.strokeStyle = this.th.accent;
-        ctx.lineWidth = Math.max(2.2 * s, 1.5);
-        ctx.shadowColor = this.th.accent; ctx.shadowBlur = 10 * s * this.th.glow;
-        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (style === 'neon') {
+          ctx.strokeStyle = `rgba(${DARK},0.72)`;
+          ctx.lineWidth = Math.max(4.0 * s, 2.5);
+          ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.stroke();
+          ctx.fillStyle = rgba(this.th.accent, 0.14);
+          ctx.strokeStyle = this.th.accent;
+          ctx.lineWidth = Math.max(2.2 * s, 1.5);
+          ctx.shadowColor = this.th.accent; ctx.shadowBlur = 10 * s * this.th.glow;
+          ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else {
+          // Preferred subtle faint circle around the shuttle
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          ctx.strokeStyle = rgba(this.th.accent, 0.58);
+          ctx.lineWidth = Math.max(1.8 * s, 1.2);
+          ctx.beginPath(); ctx.arc(x, y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
         ctx.restore();
       }
     }

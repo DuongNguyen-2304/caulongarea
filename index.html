@@ -13,11 +13,11 @@
   <script src="coi-serviceworker.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sports HUD AI - Tạo Video Thể Thao Phong Cách Truyền Hình (Cầu lông · Pickleball · Tennis)</title>
-  <link rel="stylesheet" href="css/style.css?v=20261212d">
+  <link rel="stylesheet" href="css/style.css?v=20261212e">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bebas+Neue&display=swap" rel="stylesheet">
-  <script type="module" src="js/app.js?v=20261212d"></script>
+  <script type="module" src="js/app.js?v=20261212e"></script>
 </head>
 <body>
   <div id="browser-warn" class="browser-warn" role="alert" hidden>
@@ -402,7 +402,16 @@
           </div>
         </div>
         <div class="badge-opts">
-          <label class="inline"><input type="checkbox" id="r-shuttleMark"> <span data-i18n="opt.shuttleMark"></span></label>
+          <div class="row">
+            <label class="inline"><input type="checkbox" id="r-shuttleMark"> <span data-i18n="opt.shuttleMark"></span></label>
+            <label><span data-i18n="shuttle.style"></span>
+              <select id="shuttle-style">
+                <option value="faint" data-i18n="shuttle.faint"></option>
+                <option value="neon" data-i18n="shuttle.neon"></option>
+              </select>
+            </label>
+            <label class="inline"><input type="checkbox" id="r-shuttleTrail"> <span data-i18n="opt.shuttleTrail"></span></label>
+          </div>
           <label class="inline"><input type="checkbox" id="r-smash"> <span data-i18n="opt.smash"></span></label>
           <div class="row">
             <label><span data-i18n="smash.min"></span><input type="number" id="smash-min" min="1" max="420" step="10"></label>

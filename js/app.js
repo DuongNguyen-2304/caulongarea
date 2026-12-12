@@ -448,9 +448,9 @@ $('import').onchange = async e => {
 };
 
 // ------------------------------------------------------------------ render options
-const TOGGLES = ['tags', 'topHud', 'playerPanel', 'playerStats', 'courtMap', 'trails', 'skeleton', 'shuttle', 'shuttleMark', 'showIds'];
+const TOGGLES = ['tags', 'topHud', 'playerPanel', 'playerStats', 'courtMap', 'trails', 'skeleton', 'shuttle', 'shuttleMark', 'shuttleTrail', 'showIds'];
 function syncControls() {
-  for (const k of TOGGLES) $('r-' + k).checked = !!state.cfg.render[k];
+  for (const k of TOGGLES) if ($('r-' + k)) $('r-' + k).checked = !!state.cfg.render[k];
   $('model').value = state.cfg.model.file;
   $('stride').value = String(state.cfg.model.stride);
   $('m-assist').checked = !!state.cfg.model.assist;
@@ -465,6 +465,7 @@ function syncControls() {
   const r = state.cfg.render;
   $('tag-size').value = String(r.tagScale);
   $('stage-mode').value = r.stage; $('theme').value = r.theme; $('frame').value = r.frame; $('ring-style').value = r.ringStyle; $('ring-color').value = r.ringColor;
+  if ($('shuttle-style')) $('shuttle-style').value = r.shuttleStyle || 'faint';
   for (const k of ['A', 'B']) $('tc-' + k).value = r.teamColors[k];
   $('badge-mode').value = r.badge.mode; $('badge-secs').value = String(r.badge.secs);
   $('r-smash').checked = !!r.smash.enabled; $('smash-min').value = r.smash.minKmh;
@@ -478,8 +479,10 @@ const syncScoreOpts = () => {
   $('m-assist').closest('label').classList.toggle('off', !state.cfg.render.shuttle);
   $('team-colors').hidden = state.cfg.render.ringColor !== 'team';
   $('badge-mode').closest('.badge-opts').classList.toggle('off', !state.cfg.render.shuttle);
+  if ($('shuttle-style')) $('shuttle-style').closest('label').classList.toggle('off', !state.cfg.render.shuttleMark);
+  if ($('r-shuttleTrail')) $('r-shuttleTrail').closest('label').classList.toggle('off', !state.cfg.render.shuttleMark);
 };
-for (const k of TOGGLES) $('r-' + k).onchange = e => {
+for (const k of TOGGLES) if ($('r-' + k)) $('r-' + k).onchange = e => {
   state.cfg.render[k] = e.target.checked; save(); syncScoreOpts();
   if (k === 'playerStats' && layoutEd.active) openLayout(); else layoutEd.draw();   // panel width sets the stage's default scales
 };
@@ -497,6 +500,7 @@ $('stage-mode').onchange = e => { setRender('stage', e.target.value); if (layout
 $('frame').onchange = e => setRender('frame', e.target.value);
 $('ring-style').onchange = e => setRender('ringStyle', e.target.value);
 $('ring-color').onchange = e => setRender('ringColor', e.target.value);
+if ($('shuttle-style')) $('shuttle-style').onchange = e => setRender('shuttleStyle', e.target.value);
 // speed badge: mode 'fixed' adds a draggable 'speedBadge' panel to the layout editor
 const RANKS = ['SSS', 'SS', 'S', 'A', 'B'];
 $('badge-mode').onchange = e => { state.cfg.render.badge.mode = e.target.value; save(); layoutEd.draw(); };

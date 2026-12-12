@@ -522,6 +522,8 @@ async function runAll() {
     assert.ok(br2160 > 70e6 && br2160 <= 112.5e6, `2160p60 bitrate (${br2160}) must scale past 35Mbps cap for 4K clarity`);
     assert.strictEqual(DEFAULT_CONFIG.model.file, 'models/yolo26s-pose.onnx', 'Default pose model must use SOTA YOLO26s-pose');
     assert.strictEqual(DEFAULT_CONFIG.model.reid, true, 'OSNet Deep Re-ID must be enabled by default');
+    assert.strictEqual(DEFAULT_CONFIG.render.shuttleStyle, 'faint', 'Default shuttle marker must use faint circle as preferred');
+    assert.strictEqual(DEFAULT_CONFIG.render.shuttleTrail, false, 'Shuttle flight trail must be opt-in (off by default)');
   });
 
   test('PlayerTracker: OSNet 512-D Re-ID locks identity even when teammates wear identical shirts', () => {

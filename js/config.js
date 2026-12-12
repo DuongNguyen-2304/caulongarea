@@ -21,6 +21,8 @@ export const DEFAULT_CONFIG = {
     theme: 'broadcast', frame: 'angled',  // hud.js THEMES / FRAMES
     ringStyle: 'neon', ringColor: 'player', teamColors: { A: '#FF5A36', B: '#2E9BFF' },
     shuttleMark: true,
+    shuttleStyle: 'faint', // 'faint' (vòng mờ nhẹ mặc định) | 'neon' (khoanh tròn sáng nổi bật)
+    shuttleTrail: false,   // vệt đuôi quỹ đạo cầu bay (tùy chọn tắt mặc định)
     badge: { mode: 'hit', secs: 0.7, ranks: { SSS: 500, SS: 400, S: 300, A: 200, B: 100 } },
     smash: { enabled: true, minKmh: 100 },
     layout: { topHud: null, playerPanel: null, courtMap: null },
