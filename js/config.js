@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG = {
     shuttleMark: true,
     shuttleStyle: 'faint', // 'faint' (vòng mờ nhẹ mặc định) | 'neon' (khoanh tròn sáng nổi bật)
     shuttleTrail: false,   // vệt đuôi quỹ đạo cầu bay (tùy chọn tắt mặc định)
-    badge: { mode: 'hit', secs: 0.7, ranks: { SSS: 500, SS: 400, S: 300, A: 200, B: 100 } },
+    badge: { mode: 'hit', filter: 'smash', secs: 0.7, ranks: { SSS: 500, SS: 400, S: 300, A: 200, B: 100 } },
     smash: { enabled: true, minKmh: 100 },
     layout: { topHud: null, playerPanel: null, courtMap: null },
     stage: 'overlay',

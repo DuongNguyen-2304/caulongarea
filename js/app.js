@@ -468,6 +468,7 @@ function syncControls() {
   if ($('shuttle-style')) $('shuttle-style').value = r.shuttleStyle || 'faint';
   for (const k of ['A', 'B']) $('tc-' + k).value = r.teamColors[k];
   $('badge-mode').value = r.badge.mode; $('badge-secs').value = String(r.badge.secs);
+  if ($('badge-filter')) $('badge-filter').value = r.badge.filter || 'smash';
   $('r-smash').checked = !!r.smash.enabled; $('smash-min').value = r.smash.minKmh;
   for (const k of RANKS) $('rank-' + k).value = r.badge.ranks[k];
   $('hl-on').checked = !!state.cfg.highlight.enabled; $('hl-count').value = String(state.cfg.highlight.count);
@@ -504,6 +505,7 @@ if ($('shuttle-style')) $('shuttle-style').onchange = e => setRender('shuttleSty
 // speed badge: mode 'fixed' adds a draggable 'speedBadge' panel to the layout editor
 const RANKS = ['SSS', 'SS', 'S', 'A', 'B'];
 $('badge-mode').onchange = e => { state.cfg.render.badge.mode = e.target.value; save(); layoutEd.draw(); };
+if ($('badge-filter')) $('badge-filter').onchange = e => { state.cfg.render.badge.filter = e.target.value; save(); layoutEd.draw(); };
 $('badge-secs').onchange = e => { state.cfg.render.badge.secs = +e.target.value; save(); };
 $('r-smash').onchange = e => { state.cfg.render.smash.enabled = e.target.checked; save(); };
 $('smash-min').onchange = e => {

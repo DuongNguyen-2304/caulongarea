@@ -10,6 +10,7 @@ import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedS
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
 import { bitrateFor, DEFAULT_CONFIG } from '../js/config.js';
 import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes, shuttleStateAt, detectServes } from '../js/rally.js';
+import { shouldShowShotBadge } from '../js/hud.js';
 import {
   createDefaultLiveState,
   addPoint,
@@ -524,6 +525,11 @@ async function runAll() {
     assert.strictEqual(DEFAULT_CONFIG.model.reid, true, 'OSNet Deep Re-ID must be enabled by default');
     assert.strictEqual(DEFAULT_CONFIG.render.shuttleStyle, 'faint', 'Default shuttle marker must use faint circle as preferred');
     assert.strictEqual(DEFAULT_CONFIG.render.shuttleTrail, false, 'Shuttle flight trail must be opt-in (off by default)');
+    assert.strictEqual(DEFAULT_CONFIG.render.badge.filter, 'smash', 'Default shot badge filter must show Smash only');
+    assert.strictEqual(shouldShowShotBadge({ speed: 65, smash: false }, DEFAULT_CONFIG.render.badge), false);
+    assert.strictEqual(shouldShowShotBadge({ speed: 185, smash: true }, DEFAULT_CONFIG.render.badge), true);
+    assert.strictEqual(shouldShowShotBadge({ speed: 120, smash: false }, { filter: 'power', ranks: { B: 100 } }), true);
+    assert.strictEqual(shouldShowShotBadge({ speed: 65, smash: false }, { filter: 'all' }), true);
   });
 
   test('PlayerTracker: OSNet 512-D Re-ID locks identity even when teammates wear identical shirts', () => {

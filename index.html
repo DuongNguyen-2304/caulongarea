@@ -13,11 +13,11 @@
   <script src="coi-serviceworker.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sports HUD AI - Tạo Video Thể Thao Phong Cách Truyền Hình (Cầu lông · Pickleball · Tennis)</title>
-  <link rel="stylesheet" href="css/style.css?v=20261212f">
+  <link rel="stylesheet" href="css/style.css?v=20261212g">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bebas+Neue&display=swap" rel="stylesheet">
-  <script type="module" src="js/app.js?v=20261212f"></script>
+  <script type="module" src="js/app.js?v=20261212g"></script>
 </head>
 <body>
   <div id="browser-warn" class="browser-warn" role="alert" hidden>
@@ -417,6 +417,13 @@
             <label><span data-i18n="smash.min"></span><input type="number" id="smash-min" min="1" max="420" step="10"></label>
           </div>
           <div class="row">
+            <label><span data-i18n="badge.filter"></span>
+              <select id="badge-filter">
+                <option value="smash" data-i18n="badge.filterSmash"></option>
+                <option value="power" data-i18n="badge.filterPower"></option>
+                <option value="all" data-i18n="badge.filterAll"></option>
+              </select>
+            </label>
             <label><span data-i18n="badge.mode"></span>
               <select id="badge-mode">
                 <option value="hit" data-i18n="badge.hit"></option>

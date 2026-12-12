@@ -36,6 +36,15 @@ export const speedRank = (kmh, min = null, sport = 'badminton') => {
   }
   return ranks.find(r => r.rank === 'C' || kmh >= (min[r.rank] ?? r.min)) || ranks[ranks.length - 1];
 };
+
+/** Filter which shot types show speed badges on video: 'smash' (Smash only), 'power' (>= rank B or Smash), or 'all'. */
+export function shouldShowShotBadge(lbl, badgeCfg = null) {
+  if (!lbl) return false;
+  const f = badgeCfg?.filter || 'smash';
+  if (f === 'smash') return !!lbl.smash || lbl.shotType === 'SMASH';
+  if (f === 'power') return !!lbl.smash || lbl.shotType === 'SMASH' || (lbl.speed ?? 0) >= (badgeCfg?.ranks?.B ?? 100);
+  return true;
+}
 const BADGE_FADE = 0.3;                       // fade-out after cfg.render.badge.secs
 const BADGE_W = 190, BADGE_H = 50;            // badge spot at scale 1 (the widest case: 3 digits, the longest rank name); drawn to fit its text
 const PANEL_W = 480, PANEL_W_STATS = 700;     // player panel width at scale 1, without / with the speed columns
@@ -154,8 +163,11 @@ export class HudRenderer {
     if (r.topHud) this.topHud(ctx, st.shuttle, st.preview);
     if (r.playerPanel) this.playerPanel(ctx, st.players, st.stats);
     if (r.courtMap) this.courtMap(ctx, shown, st.trails);
-    if (st.shuttle?.speedLabel && r.shuttle && r.badge?.mode === 'fixed') this.speedBadge(ctx, st.shuttle.speedLabel);
+    if (st.shuttle?.speedLabel && r.shuttle && r.badge?.mode === 'fixed' && this.showShotLabel(st.shuttle.speedLabel)) this.speedBadge(ctx, st.shuttle.speedLabel);
   }
+
+  /** Determine whether a shot speed badge should appear according to cfg.render.badge.filter ('smash' | 'power' | 'all'). */
+  showShotLabel(lbl) { return shouldShowShotBadge(lbl, this.cfg.render.badge); }
 
   /** colour theme (read per draw so the step-4 preview follows the select) */
   get th() { return THEMES[this.cfg.render.theme] || THEMES.broadcast; }
@@ -587,7 +599,7 @@ export class HudRenderer {
         ctx.restore();
       }
     }
-    if (badge && sh.speedLabel?.at) this.speedBadge(ctx, sh.speedLabel, sh.speedLabel.at);
+    if (badge && sh.speedLabel?.at && this.showShotLabel(sh.speedLabel)) this.speedBadge(ctx, sh.speedLabel, sh.speedLabel.at);
   }
 
   // ---------------------------------------------------------------- SMASH! call: no box, so it hides little of the
