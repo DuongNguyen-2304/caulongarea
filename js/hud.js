@@ -367,7 +367,7 @@ export class HudRenderer {
     const panels = [
       { label: 'RALLY TIME', value: sh?.rallyTime != null ? fmtTime(sh.rallyTime) : '--:--.--', unit: '', live: sh?.live, note: pausedBetween ? 'LAST' : '' },
       { label: 'RALLY COUNT', value: sh?.rallyCount != null ? String(sh.rallyCount) : '--', unit: 'SHOT' },
-      { label: 'SHOT SPEED', value: sh?.lastSpeed != null ? String(sh.lastSpeed) : '--', unit: sh?.lastSpeed != null ? `KM/H · ${this.rankOf(sh.lastSpeed).rank}` : 'KM/H', note: 'EST.' },
+      { label: 'SHOT SPEED', value: sh?.lastSpeed != null ? String(sh.lastSpeed) : '--', unit: sh?.lastSpeed != null ? `KM/H ${this.rankOf(sh.lastSpeed).rank}` : 'KM/H', unitDot: sh?.lastSpeed != null ? this.rankOf(sh.lastSpeed).rank : null, note: 'EST.' },
     ];
     if (sh?.score) panels.unshift({ label: 'SCORE A - B', value: `${sh.score.A} - ${sh.score.B}`, unit: '' });
     if (preview) panels[0].value = 'ANALYZING';
@@ -403,11 +403,27 @@ export class HudRenderer {
       ctx.font = font(54 * s, FONT_DISPLAY);
       const vw = ctx.measureText(pnl.value).width;
       ctx.font = font(22 * s, FONT_DISPLAY);
-      const uw = pnl.unit ? ctx.measureText(pnl.unit).width + 8 * s : 0;
+      let uw = 0;
+      if (pnl.unitDot) {
+        uw = ctx.measureText('KM/H').width + 20 * s + ctx.measureText(pnl.unitDot).width;
+      } else if (pnl.unit) {
+        uw = ctx.measureText(pnl.unit).width + 8 * s;
+      }
       const vx = cx - (vw + uw) / 2;
       ctx.textAlign = 'left';
       ctx.font = font(54 * s, FONT_DISPLAY); ctx.fillStyle = this.th.text; ctx.fillText(pnl.value, vx, y + 80 * s);
-      if (pnl.unit) { ctx.font = font(22 * s, FONT_DISPLAY); ctx.fillStyle = this.th.accent; ctx.fillText(pnl.unit, vx + vw + 8 * s, y + 80 * s); }
+      if (pnl.unitDot) {
+        ctx.font = font(22 * s, FONT_DISPLAY); ctx.fillStyle = this.th.accent;
+        const kmhX = vx + vw + 8 * s;
+        ctx.fillText('KM/H', kmhX, y + 80 * s);
+        const kmhW = ctx.measureText('KM/H').width;
+        ctx.beginPath();
+        ctx.arc(kmhX + kmhW + 6 * s, y + 73 * s, 2.2 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillText(pnl.unitDot, kmhX + kmhW + 12 * s, y + 80 * s);
+      } else if (pnl.unit) {
+        ctx.font = font(22 * s, FONT_DISPLAY); ctx.fillStyle = this.th.accent; ctx.fillText(pnl.unit, vx + vw + 8 * s, y + 80 * s);
+      }
       x += pw + gap;
     }
     ctx.restore();

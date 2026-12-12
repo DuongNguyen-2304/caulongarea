@@ -60,6 +60,16 @@ export function torsoHist(ctx, box, kps = null) {
   return hist;
 }
 export const similarity = (a, b) => { let s = 0; for (let k = 0; k < 16; k++) s += Math.sqrt(a[k] * b[k]); return s; };
+/** Chromatic-only Bhattacharyya similarity on HSV hue bins 4..15 (ignores black shorts/shadows/white glares). */
+export function hueSimilarity(a, b) {
+  if (!a || !b || a.length < 16 || b.length < 16) return null;
+  let sa = 0, sb = 0;
+  for (let k = 4; k < 16; k++) { sa += a[k]; sb += b[k]; }
+  if (sa < 0.18 || sb < 0.18) return null;
+  let s = 0;
+  for (let k = 4; k < 16; k++) s += Math.sqrt((a[k] / sa) * (b[k] / sb));
+  return s;
+}
 export const cosSim = (a, b) => {
   if (!a || !b || a.length !== b.length) return null;
   let dot = 0;
@@ -133,15 +143,26 @@ export function isSeatedSpectator(det, court) {
 
   const cW = court?.W || COURT_W, cL = court?.L || COURT_L;
   const isOutside = courtPos[0] < -0.1 || courtPos[0] > cW + 0.1 || courtPos[1] < -0.1 || courtPos[1] > cL + 0.1;
-  if (!isOutside) return false; // Nằm trong vạch sân không bao giờ là khán giả ngồi
+  const nearEdge = courtPos[0] < 0.45 || courtPos[0] > cW - 0.45 || courtPos[1] < 0.65 || courtPos[1] > cL - 0.65;
+  if (!isOutside && !nearEdge) return false; // Nằm sâu trong vạch sân không bao giờ là khán giả/trọng tài ngồi
 
   const isTennis = court?.sport === 'tennis';
+  const k = det.kps;
+
+  // Trọng tài biên ngồi sau biển quảng cáo sát biên: chân bị che khuất khiến đáy box rơi vào mép trong sân
+  if (!isOutside && nearEdge) {
+    if (k) {
+      const ankleMax = Math.max(k[L_ANKLE * 3 + 2] || 0, k[R_ANKLE * 3 + 2] || 0);
+      const kneeMax = Math.max(k[L_KNEE * 3 + 2] || 0, k[R_KNEE * 3 + 2] || 0);
+      if (ankleMax < 0.20 && kneeMax < 0.25 && aspect < 1.42) return true;
+    }
+    return false;
+  }
 
   // 1. Tỷ lệ thân người ngồi ghế (hình vuông hoặc bè ngang)
   if (aspect < (isTennis ? 1.25 : 1.38)) return true;
 
   // 2. Kiểm tra pose: nếu có keypoints ngoài sân mà không có cả đầu gối lẫn mắt cá chân (bị che bởi ghế/biển quảng cáo) -> khán giả/trọng tài ngồi
-  const k = det.kps;
   if (k) {
     const ankleMax = Math.max(k[L_ANKLE * 3 + 2] || 0, k[R_ANKLE * 3 + 2] || 0);
     const kneeMax = Math.max(k[L_KNEE * 3 + 2] || 0, k[R_KNEE * 3 + 2] || 0);
@@ -259,8 +280,12 @@ export class PlayerTracker {
     const app = this.getApp(p);
     const shirtS = app && d.hist ? similarity(app, d.hist) : null;
     // Khóa cứng màu áo: nếu khác hẳn màu áo VĐV (vd trọng tài biên áo xanh lá vs VĐV áo xanh dương),
-    // loại bỏ ngay bất kể điểm OSNet Re-ID giữa 2 người mặc đồ thể thao có tương đồng
+    // loại bỏ ngay bất kể điểm OSNet Re-ID hay quần đen/bóng đổ có tương đồng
     if ((p.app || p.appN >= 12) && shirtS !== null && shirtS < 0.34) {
+      return true;
+    }
+    const hueS = app && d.hist ? hueSimilarity(app, d.hist) : null;
+    if ((p.app || p.appN >= 12) && hueS !== null && hueS < 0.25) {
       return true;
     }
 
@@ -304,7 +329,7 @@ export class PlayerTracker {
   }
 
   /** Automatic Court-End Swap detector: compares cross-half vs same-half shirt similarity on clean frames. */
-  _checkCourtSwap(dets, t) {
+  _checkCourtSwap(dets, t, isCut = false) {
     const netY = this.court?.netY || NET_Y;
     const pFar = this.players.filter(p => p.half === 0 && this.getApp(p));
     const pNear = this.players.filter(p => p.half === 1 && this.getApp(p));
@@ -329,10 +354,11 @@ export class PlayerTracker {
 
     const sameScore = (bestMatchMean(pFar, dFar) + bestMatchMean(pNear, dNear)) / 2;
     const swapScore = (bestMatchMean(pFar, dNear) + bestMatchMean(pNear, dFar)) / 2;
+    const needVotes = isCut ? 1 : 8;
 
     if (swapScore - sameScore > 0.14 && swapScore > 0.52) {
-      this._swapVotes++;
-      if (this._swapVotes >= 8) {
+      this._swapVotes = isCut ? needVotes : this._swapVotes + 1;
+      if (this._swapVotes >= needVotes) {
         this._swapVotes = 0;
         const cW = this.court?.W || COURT_W, cL = this.court?.L || COURT_L;
         for (const p of this.players) {
@@ -353,7 +379,7 @@ export class PlayerTracker {
   }
 
   /** tracks: ByteTrack output; frameCtx: 2D context of the current frame (for shirt colours) */
-  update(tracks, t, frameCtx = null) {
+  update(tracks, t, frameCtx = null, isCut = false) {
     const dets = [];
     for (const d of tracks) {
       const foot = footPoint(d), court = this.court.toCourt(foot[0], foot[1]);
@@ -366,7 +392,11 @@ export class PlayerTracker {
       }
     }
     this.lastDets = dets;
-    this._checkCourtSwap(dets, t);
+    if (isCut) {
+      this.owner.clear();
+      for (const p of this.players) { p.trackId = null; p.vel = [0, 0]; }
+    }
+    this._checkCourtSwap(dets, t, isCut);
     const assigned = new Map(), used = new Set();
 
     // 1) Giữ khóa track ID đang theo dõi — nếu cùng nửa sân và trong phạm vi chuyển động hợp lý
@@ -537,11 +567,17 @@ export class PlayerTracker {
  * stride - 1 frames). After pass 1, interpolate linearly between two detected frames where the player was seen in both:
  * snapshot pos/head/kps and the analysis boxes [x1, y1, x2, y2, idx, courtX, courtY]. Frames after the last detection hold.
  */
-export function interpolateBetween(snaps, boxes, stride) {
+export function interpolateBetween(snaps, boxes, stride, sceneCuts = null) {
   if (stride <= 1) return;
+  const cutSet = sceneCuts ? new Set(sceneCuts) : null;
   const lerp = (a, b, f) => a.map((v, k) => v + (b[k] - v) * f);
   for (let a = 0; a + stride < snaps.length; a += stride) {
     const b = a + stride;
+    if (cutSet) {
+      let crossesCut = false;
+      for (let i = a + 1; i <= b; i++) if (cutSet.has(i)) { crossesCut = true; break; }
+      if (crossesCut) continue;
+    }
     snaps[a].players.forEach((pa, pi) => {
       const pb = snaps[b].players[pi];
       for (let i = a + 1; i < b; i++) {

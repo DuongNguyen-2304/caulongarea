@@ -236,6 +236,93 @@ export function solveCamera3D(Hinv, W, netY, postH, netPosts) {
   return { h1, h2, p3, h3 };
 }
 
+/**
+ * Automatically estimate the vertical 3rd column p3 of the 3D camera projection P = [h1 | h2 | p3 | h3]
+ * directly from the 4-corner ground homography Hinv using Zhang's planar orthogonality constraints
+ * (zero skew, square pixels, principal point near image center). Enables 3D hit elevation Z and 3D ballistic
+ * smash speed even when the user does not manually mark the 2 net post tops.
+ */
+export function solveAutoCamera3D(Hinv, W, L, imgW = 0, imgH = 0) {
+  if (!Hinv) return null;
+  const h1 = [Hinv[0], Hinv[3], Hinv[6]];
+  const h2 = [Hinv[1], Hinv[4], Hinv[7]];
+  const h3 = [Hinv[2], Hinv[5], Hinv[8]];
+  // Infer image center from projected corners when dimensions aren't passed explicitly
+  const proj = (x, y) => {
+    const w = h1[2] * x + h2[2] * y + h3[2];
+    return Math.abs(w) > 1e-9 ? [(h1[0] * x + h2[0] * y + h3[0]) / w, (h1[1] * x + h2[1] * y + h3[1]) / w] : null;
+  };
+  const cPts = [[0, 0], [W, 0], [W, L], [0, L]].map(([x, y]) => proj(x, y));
+  if (!cPts.every(Boolean)) return null;
+  const spanX = Math.max(...cPts.map(p => p[0])) - Math.min(...cPts.map(p => p[0]));
+  const spanY = Math.max(...cPts.map(p => p[1])) - Math.min(...cPts.map(p => p[1]));
+  const estW = imgW > 0 ? imgW : Math.max(spanX * 1.35, 640);
+  const estH = imgH > 0 ? imgH : Math.max(spanY * 1.85, 360);
+  const cx = imgW > 0 ? imgW * 0.5 : (Math.min(...cPts.map(p => p[0])) + Math.max(...cPts.map(p => p[0]))) * 0.5;
+  const cy = imgH > 0 ? imgH * 0.5 : (Math.min(...cPts.map(p => p[1])) + Math.max(...cPts.map(p => p[1]))) * 0.5;
+
+  // Shift h1, h2 to principal point (cx, cy)
+  const a1 = h1[0] - cx * h1[2], b1 = h1[1] - cy * h1[2], c1 = h1[2];
+  const a2 = h2[0] - cx * h2[2], b2 = h2[1] - cy * h2[2], c2 = h2[2];
+
+  // Solve focal length f from orthogonality r1 · r2 = 0 and equal norm ||r1|| = ||r2||
+  let f2 = null;
+  if (Math.abs(c1 * c2) > 1e-12) {
+    const cand = -(a1 * a2 + b1 * b2) / (c1 * c2);
+    if (Number.isFinite(cand) && cand > (0.4 * estW) ** 2 && cand < (4.0 * estW) ** 2) f2 = cand;
+  }
+  if (f2 == null && Math.abs(c1 * c1 - c2 * c2) > 1e-12) {
+    const cand = -((a1 * a1 + b1 * b1) - (a2 * a2 + b2 * b2)) / (c1 * c1 - c2 * c2);
+    if (Number.isFinite(cand) && cand > (0.4 * estW) ** 2 && cand < (4.0 * estW) ** 2) f2 = cand;
+  }
+  const f = f2 != null ? Math.sqrt(f2) : Math.max(estW, estH) * 0.95;
+
+  const r1u = [a1 / f, b1 / f, c1];
+  const r2u = [a2 / f, b2 / f, c2];
+  const n1 = Math.hypot(r1u[0], r1u[1], r1u[2]);
+  const n2 = Math.hypot(r2u[0], r2u[1], r2u[2]);
+  if (n1 < 1e-12 || n2 < 1e-12) return null;
+  const lam = (n1 + n2) * 0.5;
+  const r1 = r1u.map(v => v / lam);
+  const r2 = r2u.map(v => v / lam);
+  // r3 = r1 × r2 (perpendicular to the court floor)
+  let r3 = [
+    r1[1] * r2[2] - r1[2] * r2[1],
+    r1[2] * r2[0] - r1[0] * r2[2],
+    r1[0] * r2[1] - r1[1] * r2[0],
+  ];
+  const n3 = Math.hypot(r3[0], r3[1], r3[2]);
+  if (n3 < 1e-9) return null;
+  r3 = r3.map(v => v / n3);
+
+  // Project back to image coords: p3 = lam * K * r3
+  let p3 = [
+    lam * (f * r3[0] + cx * r3[2]),
+    lam * (f * r3[1] + cy * r3[2]),
+    lam * r3[2],
+  ];
+
+  // Ensure +Z points UP in the image (smaller y coordinate) above court center
+  const baseMid = proj(W * 0.5, L * 0.5);
+  const projZ = (sign) => {
+    const mx = W * 0.5, my = L * 0.5;
+    const w = h1[2] * mx + h2[2] * my + sign * p3[2] + h3[2];
+    if (Math.abs(w) < 1e-9) return null;
+    return (h1[1] * mx + h2[1] * my + sign * p3[1] + h3[1]) / w;
+  };
+  const yUp = projZ(1);
+  if (yUp == null || !baseMid || yUp > baseMid[1]) p3 = p3.map(v => -v);
+  // Final sanity: 1.55m net height at net center must rise reasonably (15..450% of court width)
+  const yNetBase = proj(W * 0.5, L * 0.5);
+  const wNetTop = h1[2] * (W * 0.5) + h2[2] * (L * 0.5) + p3[2] * 1.55 + h3[2];
+  if (Math.abs(wNetTop) < 1e-9 || !yNetBase) return null;
+  const xNetTop = (h1[0] * (W * 0.5) + h2[0] * (L * 0.5) + p3[0] * 1.55 + h3[0]) / wNetTop;
+  const yNetTop = (h1[1] * (W * 0.5) + h2[1] * (L * 0.5) + p3[1] * 1.55 + h3[1]) / wNetTop;
+  const postPx = Math.hypot(xNetTop - yNetBase[0], yNetTop - yNetBase[1]);
+  if (!Number.isFinite(postPx) || yNetTop >= yNetBase[1] || postPx < 4 || postPx > spanY * 2.5) return null;
+  return { h1, h2, p3, h3 };
+}
+
 export function applyH(H, x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const w = H[6] * x + H[7] * y + H[8];
@@ -265,9 +352,15 @@ export class Court {
     this.Hinv = invert3(this.H); // court -> image
     if (!this.Hinv) throw new Error('Cannot invert court homography matrix');
 
-    // Optional Full 3D Camera Projection P = [h1 | h2 | p3 | h3] calibrated from the 2 net post tops (Z = postH)
+    // Optional Full 3D Camera Projection P = [h1 | h2 | p3 | h3]:
+    // prefer explicit 2-net-post calibration when provided, else auto-calibrate from the 4 court corners.
     this.netPosts = Array.isArray(netPosts) && netPosts.length === 2 ? netPosts.map(p => [...p]) : null;
     this.P = this.netPosts ? solveCamera3D(this.Hinv, this.W, this.netY, this.postH, this.netPosts) : null;
+    this.isAuto3D = false;
+    if (!this.P) {
+      this.P = solveAutoCamera3D(this.Hinv, this.W, this.L);
+      this.isAuto3D = !!this.P;
+    }
     this.has3D = !!this.P;
   }
 

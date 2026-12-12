@@ -70,11 +70,17 @@ export function playVolume(boxes, toImg, { fps = 30, grow = 1.5, height = 8 } = 
  * Negative → someone else's: the frame stays empty rather than take it. Without players (no zones, no volume) this
  * is the longest moving tracklet.
  */
-export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [], vol = null } = {}) {
+export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [], vol = null, sceneCuts = [] } = {}) {
   const N = cands.length, k = width / 1280, f = fps / 30, maxGap = Math.max(1, Math.round(3 * f));
+  const cutSet = new Set(sceneCuts || []);
+  const crossesCut = (a, b) => {
+    for (let m = a + 1; m <= b; m++) if (cutSet.has(m)) return true;
+    return false;
+  };
   const tracks = [], at = [];           // at[i] = [[track, cand], …]
   let active = [];
   for (let i = 0; i < N; i++) {
+    if (cutSet.has(i)) active = [];     // never link tracklets across a scene cut
     const C = cands[i] || [];
     at[i] = [];
     const pairs = [];
@@ -108,17 +114,49 @@ export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [],
   // frames. The play volume counts as the share of moving frames inside (−1…1): a long flight can't outvote contacts
   const still = 6 * k, END = 3;
   const contact = pts => Math.sign(pts.reduce((s, [i, x, y]) => s + zoneVote(x, y, boxes[i], others[i]), 0));
+  const nearestPlayer = (i, x, y) => {
+    let best = null, bd = Infinity;
+    for (const b of boxes[i] || []) { const d = zoneDist(x, y, b); if (d < bd) { bd = d; best = b; } }
+    return best && bd < 0.52 ? best : null;
+  };
   for (const t of tracks) {
-    let inside = 0, moving = 0;
+    let inside = 0, moving = 0, bodyFrames = 0;
+    const ownerIds = new Map();
     t.pts.forEach(([i, x, y], j) => {
+      for (const b of boxes[i] || []) {
+        const bh = Math.max(1, b[3] - b[1]);
+        if (x >= b[0] && x <= b[2] && y >= b[1] + 0.35 * bh && y <= b[3] + 0.05 * bh) {
+          bodyFrames++;
+          const pid = b[4] ?? -1;
+          ownerIds.set(pid, (ownerIds.get(pid) || 0) + 1);
+          break;
+        }
+      }
       if (!j || hyp(x - t.pts[j - 1][1], y - t.pts[j - 1][2]) < still) return;
       moving++;
       const h = vol?.(i);
       if (h) inside += inHull(h, x, y) ? 1 : -1;
     });
-    const n = t.pts.length, ends = contact(t.pts.slice(0, END)) + (n > END ? contact(t.pts.slice(-END)) : 0);
-    t.ev = 10 * ends + (moving >= 3 ? Math.min(0, (10 * inside) / moving) : 0);
+    const n = t.pts.length;
+    // Anti-Body-Ride: a bright shoe/shirt/racket glare riding inside a player's torso/legs for >= 4 frames is not a flight
+    const topBodyShare = n >= 4 ? Math.max(0, ...ownerIds.values()) / n : 0;
+    const isBodyRide = n >= 4 && topBodyShare >= 0.72;
+    let ends = 0;
+    if (!isBodyRide) {
+      const cStart = contact(t.pts.slice(0, END));
+      const cEnd = n > END ? contact(t.pts.slice(-END)) : 0;
+      const pStart = nearestPlayer(t.pts[0][0], t.pts[0][1], t.pts[0][2]);
+      const pEnd = n > END ? nearestPlayer(t.pts.at(-1)[0], t.pts.at(-1)[1], t.pts.at(-1)[2]) : null;
+      // Don't award +20 dual-contact points when both ends sit on the same player (racket/shoe jitter)
+      if (n >= 4 && cStart > 0 && cEnd > 0 && pStart && pEnd && pStart[4] === pEnd[4]) {
+        ends = 0;
+      } else {
+        ends = cStart + cEnd;
+      }
+    }
+    t.ev = isBodyRide ? -15 : 10 * ends + (moving >= 3 ? Math.min(0, (10 * inside) / moving) : 0);
     t.moving = moving;
+    t.bodyRide = isBodyRide;
   }
   // a hit breaks a tracklet (the velocity flips) but not the shuttle's place: tracklet b follows a when it starts
   // ≤ maxGap frames after a ends, no further than a shuttle moves in that time. A tracklet is scored by the best chain
@@ -129,9 +167,12 @@ export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [],
   for (const t of tracks) {
     const [s, x, y] = t.pts[0];
     t.prev = []; t.next ??= [];
-    for (let g = 1; g <= maxGap; g++) for (const a of ends.get(s - g) || []) {
-      const [, ax, ay] = a.pts.at(-1);
-      if (hyp(x - ax, y - ay) <= 175 * k * g / f) { t.prev.push(a); (a.next ??= []).push(t); }
+    for (let g = 1; g <= maxGap; g++) {
+      if (crossesCut(s - g, s)) continue;
+      for (const a of ends.get(s - g) || []) {
+        const [, ax, ay] = a.pts.at(-1);
+        if (hyp(x - ax, y - ay) <= 175 * k * g / f) { t.prev.push(a); (a.next ??= []).push(t); }
+      }
     }
   }
   const best = list => (list.length ? Math.max(...list) : 0);
@@ -153,11 +194,16 @@ export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [],
  * cands: per-frame heatmap blobs [[x, y, strength], …] (optional): `raw` is then picked from them (pickShuttle)
  * toImg: court metres → image px (optional): play volume for pickShuttle
  */
-export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = [], cands = null, toImg = null, court3D = null, poseHints = null } = {}) {
+export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = [], cands = null, toImg = null, court3D = null, poseHints = null, sceneCuts = [], nonPlay = null } = {}) {
+  const cutSet = new Set(sceneCuts || []);
+  const crossesCut = (a, b) => {
+    for (let m = a + 1; m <= b; m++) if (cutSet.has(m)) return true;
+    return false;
+  };
   const vol = toImg ? playVolume(boxes, toImg, { fps }) : null;
-  if (cands) raw = pickShuttle(cands, boxes, { fps, width, others, vol });
+  if (cands) raw = pickShuttle(cands, boxes, { fps, width, others, vol, sceneCuts });
   const N = raw.length, k = width / 1280, f = fps / 30;
-  const pos = raw.map(p => (p ? [...p] : null));
+  const pos = raw.map((p, i) => (p && !nonPlay?.[i] ? [...p] : null));
 
   // 1) drop isolated points and implausible jumps (allow up to 175 px/frame @ 1280w30fps so fast smashes survive!)
   for (let i = 0; i < N; i++) {
@@ -181,13 +227,13 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
     const again = runs0.filter(o => o !== r && Math.abs(o.s - r.s) > fps && hyp(o.p[0] - r.p[0], o.p[1] - r.p[1]) < 2 * R).length;
     if (r.e - r.s + 1 >= 0.5 * fps || again >= 2) for (let m = r.s; m <= r.e; m++) pos[m] = null;
   }
-  // 2) fill gaps up to 5 frames (or up to 8 frames only when velocity-consistent along a single mid-air flight)
+  // 2) fill gaps up to 5 frames (or up to 8 frames only when velocity-consistent along a single mid-air flight; never across scene cuts)
   const maxGap = Math.round(5 * f), maxConsistentGap = Math.round(8 * f);
   for (let i = 1; i < N; i++) {
     if (pos[i] || !pos[i - 1]) continue;
     let j = i; while (j < N && !pos[j]) j++;
     const g = j - i;
-    if (j >= N || g > maxConsistentGap || hyp(pos[j][0] - pos[i - 1][0], pos[j][1] - pos[i - 1][1]) > 75 * k * (g + 1) / f) { i = j; continue; }
+    if (j >= N || g > maxConsistentGap || crossesCut(i - 1, j) || hyp(pos[j][0] - pos[i - 1][0], pos[j][1] - pos[i - 1][1]) > 75 * k * (g + 1) / f) { i = j; continue; }
     if (g > maxGap) {
       // Only bridge 6-8 frame gaps if pre-gap and post-gap velocities align (never bridge across a racket hit!)
       if (i - 2 < 0 || !pos[i - 2] || j + 1 >= N || !pos[j + 1]) { i = j; continue; }
@@ -338,6 +384,11 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
         for (const b of fb) {
           if (sideOf(b) !== far) continue;
           const bh = b[3] - b[1], d = zoneDist(x, y, b), px = d * bh;
+          // 3D Reach Gate: reject high-curtain / ceiling blobs whose metric height Z is unreachable by a racket
+          if (court3D?.has3D && b.length >= 7) {
+            const zHit = court3D.heightAtCourtXY(x, y, b[5], b[6]);
+            if (zHit != null && Number.isFinite(zHit) && (zHit > 3.85 || zHit < -0.15)) continue;
+          }
           // Tight racket reach avoids hallucinating mid-air hits near high ceiling curtains on 4K video (k=3)
           if ((d < 0.55 || px < Math.min(80 * k, 0.50 * bh)) && (!r || d < r.d)) r = { d, b };
         }
@@ -354,14 +405,17 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
       const who = due ? Ne : F, otherTracked = fb.some(b => sideOf(b) === due);
       set(who, !due);
       const gapF = h.frame - last.frame;
+      const crossCut = crossesCut(last.frame, h.frame);
       const movedAway = pos[last.frame] && pos[h.frame] && hyp(pos[h.frame][0] - pos[last.frame][0], pos[h.frame][1] - pos[last.frame][1]) > 140 * k;
-      if (otherTracked && (gapF < 0.32 * fps || (gapF < 0.55 * fps && !movedAway))) {
+      if (!crossCut && otherTracked && (gapF < 0.32 * fps || (gapF < 0.55 * fps && !movedAway))) {
         if (bend(h.frame) > bend(last.frame) || (bend(h.frame) === bend(last.frame) && h.reach < last.reach)) {
           shots[shots.length - 1] = h;
         }
       } else {
-        // fast drives / net exchanges (>= 0.32-0.55s) or long gaps where TrackNet missed opponent's return: infer opponent shot instead of swallowing!
-        if (otherTracked) shots.push({ frame: Math.round((last.frame + h.frame) / 2), player: null, court: null, speed: null, far: due, inferred: true });
+        // Only infer an opponent return on a genuinely long gap (>= 0.80s) with real shuttle travel across the court (no scene cut)
+        if (!crossCut && otherTracked && gapF >= 0.80 * fps && movedAway) {
+          shots.push({ frame: Math.round((last.frame + h.frame) / 2), player: null, court: null, speed: null, far: due, inferred: true });
+        }
         shots.push(h);
       }
     }
@@ -444,6 +498,11 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
       }
       // High upward parabola (lob/clear/gentle lift) or missing middle tracklet must not produce >155 km/h
       if (midArc > 25 * k) kmh = Math.min(kmh, 155);
+      // Cross-check initial departure direction & biomechanics: low underhand contact rising upward cannot be a 280+ km/h smash
+      const pNext = pos[h.frame + 1] || pos[h.frame + 2] || pos[h.frame + 3];
+      const initRising = pNext && (pNext[1] - pStart[1]) < -2.0 * k;
+      if (h.z != null && h.z < 1.25 && initRising) kmh = Math.min(kmh, 140);
+      if (D > 5.0 && T < 0.22 && (tracked / totalF) < 0.60) continue;
       if (T < 0.28 && (tracked / totalF < 0.45 || maxStep > 195 * k / f)) continue;
     }
     if (kmh >= 35 && kmh <= 480) {
@@ -490,23 +549,69 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
     }
   }
 
-  // 5) rallies: hits chained with gaps < 4 s and no shuttle loss > 1 s between them (between points it lies on
-  //    the floor / is picked up; in play TrackNet keeps it); at least 2 hits
-  const lostRun = (a, b) => { let run = 0, best = 0; for (let k = a + 1; k < b; k++) { run = pos[k] ? 0 : run + 1; if (run > best) best = run; } return best; };
+  // 5) Hybrid Rally State Machine: never bridge across scene cuts or dead points (prone dive / walking between points);
+  //    keep long rallies intact across shuttle tracking dropouts while players stay actively moving.
+  const hasPlayers = boxes.some(f => f?.length >= 2);
+  const playerMeanSpeed = (a, b) => {
+    const dt = Math.max(1e-3, (b - a) / fps);
+    let sum = 0, cnt = 0;
+    const mapA = new Map((boxes[a] || []).filter(q => q.length >= 7).map(q => [q[4], [q[5], q[6]]]));
+    for (const q of boxes[b] || []) {
+      if (q.length < 7 || !mapA.has(q[4])) continue;
+      const p0 = mapA.get(q[4]);
+      const v = hyp(q[5] - p0[0], q[6] - p0[1]) / dt;
+      if (v <= 8.0) { sum += v; cnt++; }
+    }
+    return cnt > 0 ? sum / cnt : null;
+  };
+  const isQuietGap = (a, b) => {
+    if (!hasPlayers || b - a < Math.round(1.1 * fps)) return false;
+    const win = Math.max(3, Math.round(0.35 * fps));
+    let slowFrames = 0, checked = 0;
+    for (let m = a + win; m <= b; m += Math.max(2, Math.round(fps / 6))) {
+      const spd = playerMeanSpeed(m - win, m);
+      if (spd != null) { checked++; if (spd < 1.05) slowFrames++; }
+    }
+    return checked >= 3 && slowFrames / checked >= 0.72;
+  };
+  const hasProneDive = (a, b) => {
+    const need = Math.max(3, Math.round(0.22 * fps));
+    let run = 0;
+    for (let m = a; m <= b; m++) {
+      const prone = (boxes[m] || []).some(q => {
+        const bw = Math.max(1, q[2] - q[0]), bh = Math.max(1, q[3] - q[1]);
+        return bh / bw < 1.05;
+      });
+      run = prone ? run + 1 : 0;
+      if (run >= need) return true;
+    }
+    return false;
+  };
+  const lostRun = (a, b) => { let run = 0, best = 0; for (let m = a + 1; m < b; m++) { run = pos[m] ? 0 : run + 1; if (run > best) best = run; } return best; };
   const rallies = [];
   let cur = null;
   for (const h of hits) {
-    const prev = cur?.hits.at(-1).frame;
-    if (cur && h.frame - prev < 4 * fps && lostRun(prev, h.frame) <= fps) cur.hits.push(h);
+    if (nonPlay?.[h.frame]) continue;
+    const prevHit = cur?.hits.at(-1);
+    const prev = prevHit?.frame;
+    const gap = prev != null ? h.frame - prev : 0;
+    const cutBetween = prev != null && crossesCut(prev, h.frame);
+    const deadBetween = prev != null && (prevHit.netFault || isQuietGap(prev, h.frame) || (gap > 0.7 * fps && hasProneDive(prev, h.frame)));
+    const lost = prev != null ? lostRun(prev, h.frame) : 0;
+    // Allow longer shuttle dropout (up to 3.2s) if players are clearly still rallying (not quiet / not cut / not prone)
+    const activePlay = prev != null && !cutBetween && !deadBetween && gap < 3.8 * fps && (lost <= fps || (hasPlayers && (playerMeanSpeed(Math.max(prev, h.frame - Math.round(0.6 * fps)), h.frame) ?? 0) >= 1.2));
+    if (cur && !cutBetween && !deadBetween && (gap < 4 * fps && (lost <= fps || activePlay))) cur.hits.push(h);
     else { if (cur) rallies.push(cur); cur = { hits: [h] }; }
   }
   if (cur) rallies.push(cur);
   const out = rallies.filter(r => r.hits.length >= 2).map(r => {
     const last = r.hits.at(-1).frame;
-    let end = last; while (end + 1 < N && pos[end + 1] && end - last < 3 * fps) end++;
-    return { start: r.hits[0].frame, end: Math.max(end, last + Math.round(0.5 * fps)), hits: r.hits, serve: r.hits[0] };
+    const nextCut = sceneCuts?.find(c => c > last) ?? N;
+    let end = last;
+    while (end + 1 < Math.min(N, nextCut) && pos[end + 1] && !nonPlay?.[end + 1] && end - last < 3 * fps) end++;
+    return { start: r.hits[0].frame, end: Math.min(nextCut - 1, Math.max(end, last + Math.round(0.5 * fps))), hits: r.hits, serve: r.hits[0] };
   });
-  return { pos, hits, rallies: out, width, view: smoothPath(pos, turns, { fps, width }) };
+  return { pos, hits, rallies: out, width, view: smoothPath(pos, turns, { fps, width, sceneCuts }), sceneCuts, nonPlay };
 }
 
 /**
@@ -517,8 +622,9 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
  * down-weights points far off the first fit (bisquare, 30 px) so a one-frame spike doesn't drag the circle.
  * Analysis (hits, speed, rallies) keeps the unsmoothed `pos`.
  */
-export function smoothPath(pos, hits, { fps = 30, width = 1280, h = Math.max(2, Math.round((4 * fps) / 30)) } = {}) {
-  const N = pos.length, k = width / 1280, jump = (175 * k * 30) / fps, c = 30 * k, cut = new Set(hits.map(x => x.frame));
+export function smoothPath(pos, hits, { fps = 30, width = 1280, h = Math.max(2, Math.round((4 * fps) / 30)), sceneCuts = [] } = {}) {
+  const N = pos.length, k = width / 1280, jump = (175 * k * 30) / fps, c = 30 * k;
+  const cut = new Set([...hits.map(x => x.frame), ...(sceneCuts || [])]);
   const near = (j, m) => hyp(pos[j][0] - pos[m][0], pos[j][1] - pos[m][1]) <= jump;
   const span = i => {
     let a = i, b = i;
@@ -846,17 +952,19 @@ export function markSmashes(an, boxes, fps, minKmh = 100, poseHints = null) {
     if (!p || !b || h.speed == null || serves.has(h.frame)) return;
     const minP = an.pos[h.frame - 1] ? Math.min(p[1], an.pos[h.frame - 1][1]) : p[1];
     const rel = (minP - b[1]) / Math.max(b[3] - b[1], 1);
-    let poseHigh = false;
+    let poseHigh = false, poseJump = false;
     if (poseHints) {
       for (let df = -3; df <= 3; df++) {
-        if (poseHints[h.frame + df]?.[h.player]?.wristAboveShoulder) { poseHigh = true; break; }
+        const ph = poseHints[h.frame + df]?.[h.player];
+        if (ph?.wristAboveShoulder) poseHigh = true;
+        if (ph?.jump) poseJump = true;
       }
     }
-    const highContact = (h.z != null && h.z >= 1.80) || poseHigh || (rel >= SMASH_REACH[0] && rel <= SMASH_REACH[1]);
+    const highContact = (h.z != null && h.z >= 1.80) || poseHigh || poseJump || (rel >= SMASH_REACH[0] && rel <= SMASH_REACH[1]);
     const dur = n ? (n.frame - h.frame) / fps : null;
-    const downward = h.vz3d == null || h.vz3d < (n ? -0.4 : -1.2);
-    const fastArrival = n ? (dur <= SMASH_MAX_T && downward) : (h.speed3d && (h.vz3d ?? 0) < -1.2);
-    const effMin = (poseHigh && dur != null && dur <= 0.65) ? Math.min(minKmh, minKmh * 0.78) : minKmh;
+    const downward = h.vz3d == null || h.vz3d < (n ? -0.4 : -1.0);
+    const fastArrival = n ? (dur <= SMASH_MAX_T && downward) : (h.speed3d && (h.vz3d ?? 0) < -1.0);
+    const effMin = ((poseHigh || poseJump) && (dur == null || dur <= 0.65)) ? Math.min(minKmh, minKmh * 0.78) : minKmh;
     h.smash = h.speed >= effMin && fastArrival && highContact;
     if (h.smash) h.shotType = 'SMASH';
     else if (dur != null && dur >= 1.1 && h.speed >= 85) h.shotType = 'CLEAR';
@@ -867,6 +975,10 @@ export function markSmashes(an, boxes, fps, minKmh = 100, poseHints = null) {
 export function shuttleStateAt(an, i, fps, badgeSecs = 1) {
   const view = an.view ?? an.pos;
   const s = { pos: view[i], trail: [], rallyTime: null, rallyCount: null, lastSpeed: null, speedLabel: null, smash: null, live: false, idleSecs: 0, score: null };
+  if (an.nonPlay?.[i]) {
+    s.pos = null; s.trail = []; s.live = false; s.speedLabel = null; s.smash = null;
+    return s;
+  }
   if (an.score) for (const e of an.score) { if (e.frame <= i) s.score = e; else break; }
   let rally = null;
   for (const r of an.rallies) { if (r.start <= i) rally = r; else break; }

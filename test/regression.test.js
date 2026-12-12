@@ -6,10 +6,10 @@
 
 import assert from 'node:assert/strict';
 import { Court, orderCorners, courtLines, applyH, SPORT_CONFIGS } from '../js/court.js';
-import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator } from '../js/players.js';
+import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator, hueSimilarity } from '../js/players.js';
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
 import { bitrateFor, DEFAULT_CONFIG } from '../js/config.js';
-import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes, shuttleStateAt, detectServes } from '../js/rally.js';
+import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes, shuttleStateAt, detectServes, pickShuttle } from '../js/rally.js';
 import { shouldShowShotBadge } from '../js/hud.js';
 import {
   createDefaultLiveState,
@@ -928,6 +928,64 @@ async function runAll() {
     const poseHints = Array.from({ length: 30 }, (_, f) => (f === 14 ? { 1: { wristAboveShoulder: true } } : {}));
     markSmashes(anJump, boxJump, fps, 100, poseHints);
     assert.strictEqual(anJump.hits[1].smash, true, 'Jump smash with poseHints wristAboveShoulder must trigger smash=true');
+  });
+
+  // --------------------------------------------------------------------------
+  // SUITE 11: Auto-3D, Chromatic Hue Veto, Anti-Body-Ride, Scene Cuts & Dead-Point Gate
+  // --------------------------------------------------------------------------
+  console.log('\n--- Suite 11: Auto-3D, Chromatic Hue Veto, Anti-Body-Ride & Scene Cuts ---');
+
+  test('Court: auto-calibrates 3D camera matrix P from 4 corners without net-post clicks', () => {
+    const corners = [[420, 320], [860, 320], [1160, 680], [120, 680]];
+    const court = new Court(corners, 'behind', null, 'badminton');
+    assert.strictEqual(court.has3D, true, 'Court must auto-calibrate 3D projection P when net posts are omitted');
+    assert.strictEqual(court.isAuto3D, true, 'Court.isAuto3D must be true for auto-calibrated 4-corner projection');
+    const gMid = court.toImg(3.05, 6.7);
+    const tMid = court.toImg3D(3.05, 6.7, 1.55);
+    assert.ok(Number.isFinite(tMid[0]) && Number.isFinite(tMid[1]), 'Projected net top must be finite');
+    assert.ok(tMid[1] < gMid[1], `Projected +Z net top (${tMid[1]}) must lie above ground base (${gMid[1]})`);
+  });
+
+  test('hueSimilarity: blocks green-shirt official vs blue-shirt player despite shared black shorts bins', () => {
+    const blue = new Float32Array(16); blue[0] = 0.55; blue[10] = 0.45;
+    const green = new Float32Array(16); green[0] = 0.55; green[7] = 0.45;
+    const hs = hueSimilarity(blue, green);
+    assert.ok(hs !== null && hs < 0.05, `Expected hueSimilarity ~0 between green and blue shirts, got ${hs}`);
+    const blue2 = new Float32Array(16); blue2[0] = 0.40; blue2[10] = 0.60;
+    assert.ok(hueSimilarity(blue, blue2) > 0.95, 'Same blue shirt hue must remain ~1.0');
+  });
+
+  test('pickShuttle: Anti-Body-Ride rejects bright glare riding inside a player lower-body box', () => {
+    const N = 20, fps = 30;
+    const boxes = Array.from({ length: N }, (_, i) => [[200 + i * 2, 200, 280 + i * 2, 420, 0, 3.0, 9.0]]);
+    // Bright glare moving inside player's shorts/shoes (y = 350 inside [200..420])
+    const cands = Array.from({ length: N }, (_, i) => [[240 + i * 2, 350, 10.0]]);
+    const picked = pickShuttle(cands, boxes, { fps, width: 1280 });
+    assert.strictEqual(picked.filter(Boolean).length, 0, 'Body-riding glare inside player torso/legs must be rejected');
+  });
+
+  test('analyzeShuttle & interpolateBetween: respect sceneCuts and nonPlay poster frames', () => {
+    const fps = 30, N = 50;
+    // Two separate rallies separated by a scene cut at frame 25
+    const pos = new Array(N).fill(null);
+    for (let i = 0; i < N; i++) {
+      if (i >= 2 && i <= 18) pos[i] = [400 + (i - 2) * 10, i < 10 ? 300 - (i - 2) * 6 : 252 + (i - 10) * 6];
+      if (i >= 28 && i <= 44) pos[i] = [500 + (i - 28) * 10, i < 36 ? 320 - (i - 28) * 6 : 272 + (i - 36) * 6];
+    }
+    const nonPlay = new Array(N).fill(0);
+    nonPlay[47] = 1; nonPlay[48] = 1; nonPlay[49] = 1;
+    const an = analyzeShuttle(pos, Array.from({ length: N }, () => []), { fps, width: 1280, sceneCuts: [25], nonPlay });
+    const stPoster = shuttleStateAt(an, 48, fps, 1.0);
+    assert.strictEqual(stPoster.pos, null, 'nonPlay poster frame must hide shuttle marker');
+    assert.strictEqual(stPoster.live, false, 'nonPlay poster frame must report live=false');
+    // interpolateBetween must NOT bridge player positions across scene cut frame 25
+    const snaps = Array.from({ length: 30 }, (_, i) => ({
+      t: i / fps,
+      players: [{ idx: 0, pos: i === 24 ? [1, 2] : i === 26 ? [5, 11] : null, head: null, show: i === 24 || i === 26, seen: i === 24 || i === 26 }],
+    }));
+    const bx = Array.from({ length: 30 }, () => []);
+    interpolateBetween(snaps, bx, 2, [25]);
+    assert.strictEqual(snaps[25].players[0].pos, null, 'interpolateBetween must not lerp across a scene cut');
   });
 
   // --------------------------------------------------------------------------

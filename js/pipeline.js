@@ -85,6 +85,60 @@ const boxIou = (a, b) => {
   return inter / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter + 1e-9);
 };
 
+/** Merge primary TrackNetV3 candidates (w=1.0) with WASB candidates (w=0.82) on every frame so pickShuttle can choose the true ballistic path. */
+function fuseShuttleCands(tnCands, wbCands, minDist) {
+  const list = [];
+  for (const c of tnCands || []) list.push([c[0], c[1], c[2] * 1.0]);
+  for (const c of wbCands || []) list.push([c[0], c[1], c[2] * 0.82]);
+  if (!list.length) return null;
+  list.sort((a, b) => b[2] - a[2]);
+  const kept = [];
+  for (const c of list) {
+    if (!kept.some(k => Math.hypot(k[0] - c[0], k[1] - c[1]) < minDist)) kept.push(c);
+  }
+  return kept.slice(0, 14);
+}
+
+/** Lightweight 64x36 frame signature for detecting hard scene cuts, white flashes, and outro/intro posters. */
+function createSceneMeter() {
+  const sw = 64, sh = 36;
+  const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(sw, sh) : document.createElement('canvas');
+  c.width = sw; c.height = sh;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  let prev = null;
+  let baseFloorShare = null;
+  return {
+    sample(src) {
+      g.drawImage(src, 0, 0, sw, sh);
+      const d = g.getImageData(0, 0, sw, sh).data;
+      const cur = new Uint8Array(sw * sh * 3);
+      let lumaSum = 0, diffSum = 0, greenCourtPx = 0, totalLower = 0;
+      for (let i = 0, p = 0; p < sw * sh; p++, i += 4) {
+        const r = d[i], gr = d[i + 1], b = d[i + 2];
+        cur[p * 3] = r; cur[p * 3 + 1] = gr; cur[p * 3 + 2] = b;
+        lumaSum += 0.299 * r + 0.587 * gr + 0.114 * b;
+        if (prev) diffSum += Math.abs(r - prev[p * 3]) + Math.abs(gr - prev[p * 3 + 1]) + Math.abs(b - prev[p * 3 + 2]);
+        const y = (p / sw) | 0;
+        if (y >= sh * 0.45) {
+          totalLower++;
+          // Detect typical indoor green/blue/teal court mat dominance in lower frame
+          if (gr > r + 10 && gr > b - 15) greenCourtPx++;
+        }
+      }
+      prev = cur;
+      const luma = lumaSum / (sw * sh);
+      const diff = diffSum / (sw * sh * 3);
+      const floorShare = totalLower ? greenCourtPx / totalLower : 0;
+      if (baseFloorShare === null && floorShare > 0.18) baseFloorShare = floorShare;
+      else if (baseFloorShare !== null && floorShare > 0.18) baseFloorShare = baseFloorShare * 0.96 + floorShare * 0.04;
+      const isFlash = luma > 224;
+      const isCut = diff > 34;
+      const isPoster = baseFloorShare !== null && baseFloorShare > 0.25 && floorShare < baseFloorShare * 0.28;
+      return { luma, diff, isFlash, isCut, isPoster };
+    },
+  };
+}
+
 export async function renderVideo(opts) {
   const { vid, cfg, court, detector, reid, shuttle, assist, seeds, canvas, onProgress, signal } = opts;
   const W = vid.width, H = vid.height, fps = vid.fps;
@@ -130,7 +184,10 @@ export async function renderVideo(opts) {
   const snaps = [], rawShuttle = [], rawAssist = [], boxes = [], poseHints = [];
   const cands = [], candsAssist = [];   // per frame: every blob [x, y, strength] (analyzeShuttle picks among them)
   const others = [];            // per frame: boxes of people who are not our players (neighbouring courts, spectators)
-  let lastOthers = [];
+  const sceneCuts = [], nonPlay = [];
+  const sceneMeter = createSceneMeter();
+  let lastOthers = [], prevCourtPos = new Map(), cutCooldown = 0;
+  let lastFootY = new Map();
   let n = 0, firstTs = null, canceled = false;
   const sink = new CanvasSink(vid.video, { poolSize: 2 });
   const is4kPass1 = Math.max(W, H) >= 2160 && typeof OffscreenCanvas !== 'undefined';
@@ -145,8 +202,16 @@ export async function renderVideo(opts) {
     if (firstTs === null) firstTs = wc.timestamp;
     const t = wc.timestamp - firstTs;
     p1Ctx.drawImage(wc.canvas, 0, 0, W, H);
+    const sig = sceneMeter.sample(wc.canvas);
+    let isCutFrame = false;
+    if (n > 0 && cutCooldown === 0 && (sig.isCut || sig.isFlash)) {
+      isCutFrame = true;
+      cutCooldown = Math.round(fps * 0.45);
+    }
+    if (cutCooldown > 0) cutCooldown--;
+    const isNonPlayFrame = sig.isFlash || sig.isPoster;
     if (n % stride === 0) {
-      const dets = await detector.detect(p1Canvas, W, H, cfg.model.iou, rois);
+      const dets = isNonPlayFrame ? [] : await detector.detect(p1Canvas, W, H, cfg.model.iou, rois);
       const tracks = bt.update(dets);
       if (reid && tracks.length > 0) {
         try {
@@ -164,36 +229,64 @@ export async function renderVideo(opts) {
           }
         } catch (_) {}
       }
-      tracker.update(tracks, t, p1Ctx);
+      // Detect same-camera highlight cuts where all visible players teleport > 2.2m between consecutive detection steps
+      if (!isCutFrame && !isNonPlayFrame && cutCooldown === 0 && prevCourtPos.size >= 2 && tracks.length >= 2) {
+        const curCourt = tracks.map(tr => court.toCourt(...footPoint(tr))).filter(c => c && court.inPlay(c));
+        if (curCourt.length >= 2) {
+          let jumped = 0;
+          for (const [, p0] of prevCourtPos) {
+            const nearest = Math.min(...curCourt.map(c => Math.hypot(c[0] - p0[0], c[1] - p0[1])));
+            if (nearest > 2.2) jumped++;
+          }
+          if (jumped >= prevCourtPos.size) {
+            isCutFrame = true;
+            cutCooldown = Math.round(fps * 0.6);
+          }
+        }
+      }
+      tracker.update(tracks, t, p1Ctx, isCutFrame);
+      prevCourtPos = new Map();
+      for (const p of tracker.players) if (p.visible && p.pos) prevCourtPos.set(p.idx, [...p.pos]);
       const mine = tracker.players.filter(p => p.visible && p.box).map(p => p.box);
       // someone else = a person standing off our court: one of our players the tracker lost for a moment (found by
       // YOLO, not assigned) made our own serve "theirs"
       lastOthers = dets.filter(d => d.score >= cfg.model.conf && !mine.some(b => boxIou(b, d.box) > 0.5)
         && !court.inPlay(court.toCourt(...footPoint(d)))).map(d => d.box);
-      stats.update(tracker.players, t);
+      if (!isNonPlayFrame) stats.update(tracker.players, t);
     }
+    if (isCutFrame) sceneCuts.push(n);
+    nonPlay.push(isNonPlayFrame ? 1 : 0);
     const ps = tracker.players;
     snaps.push({
       t,
       players: ps.map(p => ({
         idx: p.idx, name: p.name, color: p.color, team: p.team, trackId: p.trackId,
-        pos: p.pos && [...p.pos], head: p.head && [...p.head], show: tracker.drawable(p, t), seen: p.visible,
-        kps: cfg.render.skeleton && p.visible ? p.kps : null,
+        pos: p.pos && [...p.pos], head: p.head && [...p.head], show: !isNonPlayFrame && tracker.drawable(p, t), seen: !isNonPlayFrame && p.visible,
+        kps: cfg.render.skeleton && p.visible && !isNonPlayFrame ? p.kps : null,
       })),
       dist: ps.map(p => stats.distance(p.idx)),
       sta: ps.map(p => stats.stamina(p.idx)),
       staFrac: ps.map(p => stats.staminaFrac(p.idx)),
-      dets: cfg.render.showIds ? tracker.lastDets.map(d => ({ box: d.box, foot: d.foot, tid: d.tid })) : null,
+      dets: cfg.render.showIds && !isNonPlayFrame ? tracker.lastDets.map(d => ({ box: d.box, foot: d.foot, tid: d.tid })) : null,
     });
-    boxes.push(ps.filter(p => p.visible && p.box).map(p => [...p.box, p.idx, p.pos[0], p.pos[1]]));
+    boxes.push(isNonPlayFrame ? [] : ps.filter(p => p.visible && p.box).map(p => [...p.box, p.idx, p.pos[0], p.pos[1]]));
     const framePose = {};
     for (const p of ps) {
-      if (!p.visible || !p.kps || !p.box) continue;
+      if (isNonPlayFrame || !p.visible || !p.kps || !p.box) continue;
       const k = p.kps, bh = Math.max(1, p.box[3] - p.box[1]);
       const shYs = [5, 6].filter(j => k[j * 3 + 2] > 0.30).map(j => k[j * 3 + 1]);
       const wrYs = [9, 10].filter(j => k[j * 3 + 2] > 0.25).map(j => k[j * 3 + 1]);
-      if (shYs.length && wrYs.length && Math.min(...wrYs) <= Math.min(...shYs)) {
-        framePose[p.idx] = { wristAboveShoulder: true };
+      const anYs = [15, 16].filter(j => k[j * 3 + 2] > 0.25).map(j => k[j * 3 + 1]);
+      const wristAboveShoulder = shYs.length && wrYs.length && Math.min(...wrYs) <= Math.min(...shYs);
+      let jump = false;
+      if (anYs.length) {
+        const footY = Math.max(...anYs);
+        const prevBase = lastFootY.get(p.idx);
+        if (prevBase != null && (prevBase - footY) > 0.12 * bh) jump = true;
+        if (prevBase == null || footY > prevBase - 0.04 * bh) lastFootY.set(p.idx, prevBase == null ? footY : prevBase * 0.85 + footY * 0.15);
+      }
+      if (wristAboveShoulder || jump) {
+        framePose[p.idx] = { wristAboveShoulder: !!wristAboveShoulder, jump };
       }
     }
     poseHints.push(framePose);
@@ -212,17 +305,22 @@ export async function renderVideo(opts) {
   if (is4kPass1) { p1Canvas.width = 0; p1Canvas.height = 0; }
   if (canceled) return null;
   if (useShuttle) for (const r of await shuttle.flush(W, H)) { rawShuttle[r.frame] = r.pos; cands[r.frame] = r.cands; }
-  // WASB only fills frames where TrackNetV3 found nothing (TrackNetV3 stays the primary)
+  // Fuse TrackNetV3 + WASB candidate pools on every frame so weak noise from one model never blocks the real shuttle from the other
   let assisted = 0;
   if (useAssist) {
     for (const r of await assist.flush(W, H)) { rawAssist[r.frame] = r.pos; candsAssist[r.frame] = r.cands; }
-    for (let i = 0; i < rawShuttle.length; i++) if (!rawShuttle[i] && rawAssist[i]) { rawShuttle[i] = rawAssist[i]; cands[i] = candsAssist[i]; assisted++; }
+    const mergeDist = 18 * (W / 1280);
+    for (let i = 0; i < rawShuttle.length; i++) {
+      if (!rawShuttle[i] && rawAssist[i]) { rawShuttle[i] = rawAssist[i]; assisted++; }
+      const fused = fuseShuttleCands(cands[i], candsAssist[i], mergeDist);
+      if (fused) cands[i] = fused;
+    }
   }
-  interpolateBetween(snaps, boxes, stride);   // detection every `stride` frames: smooth positions in between
+  interpolateBetween(snaps, boxes, stride, sceneCuts);   // detection every `stride` frames: smooth positions in between (never across scene cuts)
 
-  const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y), court3D: court, poseHints }) : null;
-  // rallies from serve to serve (players' positions vs the service lines) when serves were found; else hit chains
-  const serves = an ? detectServes(boxes, { fps, an }) : [];
+  const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y), court3D: court, poseHints, sceneCuts, nonPlay }) : null;
+  // rallies from serve to serve (players' positions vs the service lines) ONLY when no scene cuts split the clip into highlights
+  const serves = (an && sceneCuts.length === 0) ? detectServes(boxes, { fps, an }) : [];
   if (serves.length >= 2) an.rallies = ralliesFromServes(an, serves, boxes, fps);
   if (an) markSmashes(an, boxes, fps, cfg.render.smash.minKmh, poseHints);
   const metrics = snaps.length ? playerMetrics(snaps, an?.rallies, fps, cfg.tracking.maxSpeed, cfg) : null;
