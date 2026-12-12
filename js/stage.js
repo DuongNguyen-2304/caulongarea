@@ -13,6 +13,9 @@ export class Stage {
     this.sport = 'badminton';
     this.frame = null;
     this.points = [];
+    this.netPosts = [];          // optional 2 clicked net-post tops for full 3D camera calibration
+    this.pickPosts = false;
+    this.dragPost = -1;
     this.orientation = 'behind';
     this.dets = [];
     this.labels = new Map();     // det index -> {name, color}
@@ -151,6 +154,24 @@ export class Stage {
 
     const [x, y] = this.toImage(e);
     if (this.mode === 'calibrate') {
+      // Allow dragging an existing net-post handle anytime, or clicking to place when pickPosts mode is active
+      if (this.netPosts.length > 0) {
+        const pi = this.netPosts.findIndex(p => Math.hypot(p[0] - x, p[1] - y) < this.hitRadius(e));
+        if (pi >= 0) { this.dragPost = pi; this.canvas.setPointerCapture(e.pointerId); this.draw(); return; }
+      }
+      if (this.pickPosts) {
+        if (this.netPosts.length < 2) {
+          this.netPosts.push([x, y]);
+          this.dragPost = this.netPosts.length - 1;
+          this.canvas.setPointerCapture(e.pointerId);
+          this.draw(); this.onChange?.(); return;
+        }
+        const nearP = Math.hypot(this.netPosts[0][0] - x, this.netPosts[0][1] - y) <= Math.hypot(this.netPosts[1][0] - x, this.netPosts[1][1] - y) ? 0 : 1;
+        this.netPosts[nearP] = [x, y];
+        this.dragPost = nearP;
+        this.canvas.setPointerCapture(e.pointerId);
+        this.draw(); return;
+      }
       const i = this.points.findIndex(p => Math.hypot(p[0] - x, p[1] - y) < this.hitRadius(e));
       if (i >= 0) { this.drag = i; this.canvas.setPointerCapture(e.pointerId); this.draw(); return; }
       if (this.points.length < 4) {
@@ -190,7 +211,10 @@ export class Stage {
     }
 
     const [x, y] = this.toImage(e);
-    if (this.mode === 'calibrate' && this.drag >= 0) {
+    if (this.mode === 'calibrate' && this.dragPost >= 0) {
+      this.netPosts[this.dragPost] = [x, y];
+      this.draw();
+    } else if (this.mode === 'calibrate' && this.drag >= 0) {
       this.points[this.drag] = [x, y];
       this.draw();
     } else if (this.mode === 'assign' && this.dragBox) {
@@ -207,6 +231,11 @@ export class Stage {
       return;
     }
 
+    if (this.dragPost >= 0) {
+      this.dragPost = -1;
+      this.draw();
+      this.onChange?.();
+    }
     if (this.drag >= 0) {
       this.drag = -1;
       this.points = orderCorners(this.points); // any click order; saved as TL, TR, BR, BL
@@ -249,12 +278,15 @@ export class Stage {
     }
   }
 
-  undo() { this.points.pop(); this.draw(); this.onChange?.(); }
-  reset() { this.points = []; this.fitPad(); this.draw(); this.onChange?.(); }
+  undo() {
+    if (this.pickPosts && this.netPosts.length) { this.netPosts.pop(); this.draw(); this.onChange?.(); return; }
+    this.points.pop(); this.draw(); this.onChange?.();
+  }
+  reset() { this.points = []; this.netPosts = []; this.pickPosts = false; this.fitPad(); this.draw(); this.onChange?.(); }
 
   court() {
     if (this.points.length !== 4) return null;
-    try { return new Court(this.points, this.orientation, null, this.sport); } catch { return null; }
+    try { return new Court(this.points, this.orientation, null, this.sport, this.netPosts.length === 2 ? this.netPosts : null); } catch { return null; }
   }
 
   draw() {
@@ -278,6 +310,23 @@ export class Stage {
       const court = this.court(), u = this.unit();
       if (court) {
         court.drawLines(ctx, '#00ff66', Math.max(2.5 * s, 2 * u));
+        if (court.has3D) {
+          court.drawNet3D(ctx, '#00E5FF', Math.max(2.5 * s, 2 * u));
+        } else if (this.pickPosts) {
+          // Highlight the 2 ground net-post bases so the user knows where to mark the tops above them
+          for (const [bx, by] of court.postBases()) {
+            const [gx, gy] = court.toImg(bx, by);
+            if (!Number.isFinite(gx)) continue;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(0, 229, 255, 0.85)';
+            ctx.lineWidth = 2 * u;
+            ctx.setLineDash([5 * u, 4 * u]);
+            ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, Math.max(0, gy - 110 * s)); ctx.stroke();
+            ctx.fillStyle = '#00E5FF';
+            ctx.beginPath(); ctx.arc(gx, gy, 5 * u, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          }
+        }
         if (this.showGuidelines) {
           court.drawExtendedGuidelines(ctx, Math.max(1.5 * s, 1.2 * u));
         }
@@ -327,6 +376,14 @@ export class Stage {
         const label = ord.length === 4 ? t(`corner.${ord.indexOf(this.points[i])}`) : String(i + 1);
         ctx.strokeText(label, x + 10 * u, y - 9 * u); ctx.fillText(label, x + 10 * u, y - 9 * u);
       });
+      // Render 2 net-post top handles
+      this.netPosts.forEach(([px, py], i) => {
+        ctx.fillStyle = i === this.dragPost ? '#FF5A36' : '#00E5FF'; ctx.strokeStyle = '#050810'; ctx.lineWidth = 2.5 * u;
+        ctx.beginPath(); ctx.arc(px, py, 7 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#00E5FF'; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.lineWidth = 3 * u;
+        const lbl = `Cột ${i + 1}`;
+        ctx.strokeText(lbl, px + 10 * u, py - 8 * u); ctx.fillText(lbl, px + 10 * u, py - 8 * u);
+      });
     } else if (this.mode === 'assign') {
       ctx.font = `${Math.round(22 * s)}px "Be Vietnam Pro", sans-serif`;
       this.dets.forEach((d, i) => {
@@ -358,7 +415,9 @@ export class Stage {
       }
     }
     ctx.restore();
-    if (this.mode === 'calibrate' && this.drag >= 0) this.drawLoupe(this.points[this.drag]);
+    if (this.mode === 'calibrate' && (this.drag >= 0 || this.dragPost >= 0)) {
+      this.drawLoupe(this.dragPost >= 0 ? this.netPosts[this.dragPost] : this.points[this.drag]);
+    }
     if (this.mode === 'assign' && this.manualAdd) {
       // Thanh thông báo hướng dẫn thêm thủ công nổi trên góc canvas
       ctx.save();

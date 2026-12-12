@@ -153,7 +153,7 @@ export function pickShuttle(cands, boxes, { fps = 30, width = 1280, others = [],
  * cands: per-frame heatmap blobs [[x, y, strength], …] (optional): `raw` is then picked from them (pickShuttle)
  * toImg: court metres → image px (optional): play volume for pickShuttle
  */
-export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = [], cands = null, toImg = null } = {}) {
+export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = [], cands = null, toImg = null, court3D = null } = {}) {
   const vol = toImg ? playVolume(boxes, toImg, { fps }) : null;
   if (cands) raw = pickShuttle(cands, boxes, { fps, width, others, vol });
   const N = raw.length, k = width / 1280, f = fps / 30;
@@ -267,12 +267,16 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
   // first seen falling, then a turn right after and close by: the server's toss, and the turn is the hit (a shot just
   // seen on its way across moves far further in that time)
   const real = raw_hits.filter(i => !arrived.has(i) || !raw_hits.some(j => j > i && j - i <= 0.6 * fps && hyp(pos[j][0] - pos[i][0], pos[j][1] - pos[i][1]) < 150 * k));
+  const bend = i => (pos[i - 1] && pos[i] && pos[i + 1])
+    ? hyp((pos[i + 1][0] - pos[i][0]) - (pos[i][0] - pos[i - 1][0]), (pos[i + 1][1] - pos[i][1]) - (pos[i][1] - pos[i - 1][1]))
+    : 0;
   let hits = [];
   for (const i of real) {
     const prev = hits.at(-1);
     const farApart = prev && pos[prev.frame] && pos[i] && hyp(pos[i][0] - pos[prev.frame][0], pos[i][1] - pos[prev.frame][1]) > 140 * k;
     const minGap = farApart ? Math.max(2, Math.round(0.10 * fps)) : 0.4 * fps;
     if (!prev || i - prev.frame > minGap) hits.push({ frame: i });
+    else if (!farApart && i - prev.frame <= Math.max(2, Math.round(0.15 * fps)) && bend(i) > bend(prev.frame)) prev.frame = i;
   }
   const turns = hits;
 
@@ -328,18 +332,64 @@ export function analyzeShuttle(raw, boxes, { fps = 30, width = 1280, others = []
     }
     hits = shots;
   }
-  // speed estimate from court geometry: hitter → receiver distance D over flight time T,
+  // Compute 3D hit elevation Z (metres) when net-post calibration (P) is available
+  if (court3D?.has3D) {
+    for (const h of hits) {
+      if (h.court && pos[h.frame]) {
+        const z = court3D.heightAtCourtXY(pos[h.frame][0], pos[h.frame][1], h.court[0], h.court[1]);
+        if (z != null && z >= 0 && z <= 4.5) h.z = +z.toFixed(2);
+      }
+    }
+  }
+
+  // speed estimate from court geometry (3D when net-post calibrated, 2D floor fallback otherwise),
   // undoing air drag: D = L·ln(1 + v0·T/L), L = vt²/g (shuttle terminal velocity vt ≈ 7 m/s)
   // Allow fast cross-court smashes down to T >= 0.08s; reject implausible < 35 km/h phantom averages from missed returns.
   const L = (7.0 * 7.0) / 9.81;
+  const netY = court3D?.netY || 6.7;
   for (let j = 0; j + 1 < hits.length; j++) {
     const h = hits[j], n = hits[j + 1], T = (n.frame - h.frame) / fps;
     if (!h.court || !n.court || T < 0.08 || T > 2.4) continue;
-    if ((h.court[1] < 6.7) === (n.court[1] < 6.7)) continue;            // must cross the net
-    const D = hyp(n.court[0] - h.court[0], n.court[1] - h.court[1]);
+    if ((h.court[1] < netY) === (n.court[1] < netY)) continue;            // must cross the net
+    const dz = (h.z != null && n.z != null) ? (n.z - h.z) : 0;
+    const D = Math.hypot(n.court[0] - h.court[0], n.court[1] - h.court[1], dz);
     if (D < 1.5) continue;
     const kmh = (L * (Math.exp(Math.min(D / L, 2.2)) - 1) / T) * 3.6;
-    if (kmh >= 35 && kmh <= 480) h.speed = Math.round(kmh);
+    if (kmh >= 35 && kmh <= 480) {
+      h.speed = Math.round(kmh);
+      if (h.z != null && n.z != null) h.vz3d = +((n.z - h.z) / T).toFixed(2);
+    }
+  }
+
+  // 3D Ballistic Trajectory Fitting for unreturned shots (e.g. winner smashes hitting opponent's floor cleanly!)
+  if (court3D?.has3D && court3D.P) {
+    const maxUnreturnedWin = Math.max(4, Math.round(0.45 * fps));
+    for (let j = 0; j < hits.length; j++) {
+      const h = hits[j];
+      if (h.speed != null || !h.court) continue;
+      const limit = hits[j + 1] ? Math.min(hits[j + 1].frame - 1, h.frame + maxUnreturnedWin) : Math.min(N - 1, h.frame + maxUnreturnedWin);
+      const fitPts = [];
+      for (let m = h.frame; m <= limit; m++) {
+        if (pos[m]) fitPts.push([m, pos[m][0], pos[m][1]]);
+        else if (fitPts.length >= 3) break;
+      }
+      if (fitPts.length >= 3) {
+        let res3d = fitTrajectorySpeed3D(fitPts, [h.court[0], h.court[1], h.z ?? 1.8], h.frame, fps, width, court3D);
+        // Turn detector can trigger 1 frame before true racket impact: retry anchored at next frame apex
+        if (!res3d && fitPts.length >= 4 && fitPts[1][0] - h.frame <= 2) {
+          const f1 = fitPts[1][0];
+          const z1 = court3D.heightAtCourtXY(fitPts[1][1], fitPts[1][2], h.court[0], h.court[1]);
+          const zInit = (z1 != null && z1 >= 0 && z1 <= 4.5) ? z1 : (h.z ?? 1.8);
+          res3d = fitTrajectorySpeed3D(fitPts.slice(1), [h.court[0], h.court[1], zInit], f1, fps, width, court3D);
+          if (res3d && z1 != null && z1 >= 0 && z1 <= 4.5) h.z = +z1.toFixed(2);
+        }
+        if (res3d) {
+          h.speed = Math.round(res3d.kmh);
+          h.vz3d = +res3d.vz.toFixed(2);
+          h.speed3d = true;
+        }
+      }
+    }
   }
 
   // 5) rallies: hits chained with gaps < 4 s and no shuttle loss > 1 s between them (between points it lies on
@@ -546,14 +596,123 @@ export const SMASH_SECS = 1;      // how long the SMASH! call stays up, fade inc
  * Marks h.smash on shots that look like one: fast (estimate ≥ minKmh), not the serve, quickly at the other side, hit
  * from above the head. Speed alone also called serves and lobs (shot speed is D/T). A guess from the path: labelled, not measured.
  */
+function solve3x3(A, b) {
+  const m = A.map((r, i) => [...r, b[i]]);
+  for (let i = 0; i < 3; i++) {
+    let p = i;
+    for (let r = i + 1; r < 3; r++) if (Math.abs(m[r][i]) > Math.abs(m[p][i])) p = r;
+    if (Math.abs(m[p][i]) < 1e-12) return null;
+    [m[i], m[p]] = [m[p], m[i]];
+    const d = m[i][i];
+    for (let c = i; c < 4; c++) m[i][c] /= d;
+    for (let r = 0; r < 3; r++) if (r !== i) { const f = m[r][i]; for (let c = i; c < 4; c++) m[r][c] -= f * m[i][c]; }
+  }
+  return [m[0][3], m[1][3], m[2][3]];
+}
+
+/**
+ * Fit 3D initial exit velocity [vx, vy, vz] (m/s) from k >= 3 TrackNet 2D points using full 3D camera matrix P
+ * and aerodynamic quadratic drag (terminal velocity vt = 7 m/s, kd = g/vt^2).
+ */
+export function fitTrajectorySpeed3D(fitPts, [X0, Y0, Z0], f0, fps, width, court3D) {
+  const P = court3D?.P;
+  if (!P || fitPts.length < 3) return null;
+  const { h1, h2, p3, h3 } = P;
+  const g = 9.81, vt = 7.0, kd = g / (vt * vt);
+  const netY = court3D.netY || 6.7;
+  const scale = Math.max(200, width || 1280);
+
+  const solvePass = (tauFn) => {
+    const ATA = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+    const ATb = [0, 0, 0];
+    for (const [f, uPx, vPx] of fitPts) {
+      const dt = (f - f0) / fps;
+      if (dt <= 1e-4) continue;
+      const tau = tauFn(dt);
+      const zg = Z0 - 0.5 * g * dt * dt;
+      const b0 = (h1[0] * X0 + h2[0] * Y0 + p3[0] * zg + h3[0]) / scale;
+      const b1 = (h1[1] * X0 + h2[1] * Y0 + p3[1] * zg + h3[1]) / scale;
+      const b2 = (h1[2] * X0 + h2[2] * Y0 + p3[2] * zg + h3[2]);
+      const u = uPx / scale, v = vPx / scale;
+      const rowU = [
+        (h1[0] / scale - u * h1[2]) * tau,
+        (h2[0] / scale - u * h2[2]) * tau,
+        (p3[0] / scale - u * p3[2]) * tau,
+      ];
+      const rhsU = u * b2 - b0;
+      const rowV = [
+        (h1[1] / scale - v * h1[2]) * tau,
+        (h2[1] / scale - v * h2[2]) * tau,
+        (p3[1] / scale - v * p3[2]) * tau,
+      ];
+      const rhsV = v * b2 - b1;
+      for (const [row, rhs] of [[rowU, rhsU], [rowV, rhsV]]) {
+        for (let r = 0; r < 3; r++) {
+          ATb[r] += row[r] * rhs;
+          for (let c = 0; c < 3; c++) ATA[r][c] += row[r] * row[c];
+        }
+      }
+    }
+    const trace = ATA[0][0] + ATA[1][1] + ATA[2][2];
+    const ridge = Math.max(1e-18, trace * 1e-12);
+    for (let i = 0; i < 3; i++) ATA[i][i] += ridge;
+    return solve3x3(ATA, ATb);
+  };
+
+  // Evaluate pixel RMS reprojection residual for a candidate initial velocity [vx, vy, vz]
+  const evalCandidate = (vel) => {
+    if (!vel || !vel.every(Number.isFinite)) return null;
+    const [vx, vy, vz] = vel;
+    const v0 = Math.hypot(vx, vy, vz);
+    const kmh = v0 * 3.6;
+    if (kmh < 45 || kmh > 480) return null;
+    if (Y0 < netY ? vy <= 2.5 : vy >= -2.5) return null;
+    let errSq = 0, cnt = 0;
+    for (const [f, uPx, vPx] of fitPts) {
+      const dt = (f - f0) / fps;
+      if (dt <= 0) continue;
+      const tau = Math.log1p(kd * v0 * dt) / (kd * v0);
+      const pt = court3D.toImg3D(X0 + vx * tau, Y0 + vy * tau, Z0 + vz * tau - 0.5 * g * dt * dt);
+      if (!pt || !Number.isFinite(pt[0])) return null;
+      errSq += (pt[0] - uPx) ** 2 + (pt[1] - vPx) ** 2;
+      cnt++;
+    }
+    if (!cnt) return null;
+    const rms = Math.sqrt(errSq / cnt);
+    return { vx, vy, vz, kmh, rms };
+  };
+
+  // Multi-speed aerodynamic scan + 2 fixed-point drag refinements prevents high-drag sign flips on smashes
+  let best = null;
+  for (const vGuess of [20, 38, 56, 76, 98]) {
+    let vCur = vGuess;
+    let vel = null;
+    for (let it = 0; it < 3; it++) {
+      vel = solvePass(dt => Math.log1p(kd * vCur * dt) / (kd * vCur));
+      if (!vel || !vel.every(Number.isFinite)) break;
+      const vNext = Math.hypot(vel[0], vel[1], vel[2]);
+      if (vNext < 10 || vNext > 145) break;
+      if (Math.abs(vNext - vCur) < 0.25) break;
+      vCur = vNext;
+    }
+    const cand = evalCandidate(vel);
+    if (cand && (!best || cand.rms < best.rms)) best = cand;
+  }
+
+  if (!best || best.rms > 35 * (width / 1280)) return null;
+  return best;
+}
+
 export function markSmashes(an, boxes, fps, minKmh = 100) {
   const serves = new Set(an.rallies.flatMap(r => [r.hits[0]?.frame, r.serve?.frame]));
   an.hits.forEach((h, j) => {
     const n = an.hits[j + 1], p = an.pos[h.frame], b = (boxes[h.frame] || []).find(x => x[4] === h.player);
     h.smash = false;
-    if (!n || !p || !b || h.speed == null || h.speed < minKmh || serves.has(h.frame)) return;
+    if (!p || !b || h.speed == null || h.speed < minKmh || serves.has(h.frame)) return;
     const rel = (p[1] - b[1]) / Math.max(b[3] - b[1], 1);
-    h.smash = (n.frame - h.frame) / fps <= SMASH_MAX_T && rel >= SMASH_REACH[0] && rel <= SMASH_REACH[1];
+    const highContact = (h.z != null && h.z >= 1.85) || (rel >= SMASH_REACH[0] && rel <= SMASH_REACH[1]);
+    const fastArrival = n ? (n.frame - h.frame) / fps <= SMASH_MAX_T : (h.speed3d && (h.vz3d ?? 0) < -1.8);
+    h.smash = fastArrival && highContact;
   });
 }
 

@@ -12,6 +12,7 @@ export const SPORT_CONFIGS = {
     shortService: 1.98,
     longServiceD: 0.76,
     singlesIn: 0.46,
+    postHeight: 1.55, // BWF net post height (m)
     lines: (W, L) => {
       const netY = L / 2, s1 = netY - 1.98, s2 = netY + 1.98, sIn = 0.46, lsd = 0.76;
       return [
@@ -40,6 +41,7 @@ export const SPORT_CONFIGS = {
     marginSides: 1.0,
     marginEnds: 1.3,
     kitchen: 2.13, // 7 feet Non-Volley Zone
+    postHeight: 0.914, // USAPA 36 inches net post height (m)
     lines: (W, L) => {
       const netY = L / 2, k1 = netY - 2.13, k2 = netY + 2.13;
       return [
@@ -68,6 +70,7 @@ export const SPORT_CONFIGS = {
     marginEnds: 6.5,  // 6.5m sâu sau vạch đáy baseline cho các pha đánh cuối sân
     singlesIn: 1.37, // 4.5 feet each side
     serviceDist: 6.40, // 21 feet from net
+    postHeight: 1.07, // ITF 3ft 6in net post height (m)
     lines: (W, L) => {
       const netY = L / 2, sDist = 6.40, sIn = 1.37;
       const s1 = netY - sDist, s2 = netY + sDist;
@@ -172,6 +175,67 @@ function invert3(m) {
   ].map(v => v / det);
 }
 
+/**
+ * Solve the vertical 3rd column p3 = [p13, p23, p33]^T of the full 3D camera projection P = [h1 | h2 | p3 | h3]
+ * given ground Homography Hinv and the 2 net post tops at world (0, netY, postH) and (W, netY, postH).
+ * Pairs each clicked top point automatically to the nearest ground post base so user click order doesn't matter.
+ */
+export function solveCamera3D(Hinv, W, netY, postH, netPosts) {
+  if (!Hinv || !Array.isArray(netPosts) || netPosts.length !== 2 || !postH) return null;
+  const h1 = [Hinv[0], Hinv[3], Hinv[6]];
+  const h2 = [Hinv[1], Hinv[4], Hinv[7]];
+  const h3 = [Hinv[2], Hinv[5], Hinv[8]];
+  const projBase = (x, y) => {
+    const w = h1[2] * x + h2[2] * y + h3[2];
+    if (Math.abs(w) < 1e-9) return null;
+    return [(h1[0] * x + h2[0] * y + h3[0]) / w, (h1[1] * x + h2[1] * y + h3[1]) / w];
+  };
+  const bL = projBase(0, netY), bR = projBase(W, netY);
+  if (!bL || !bR) return null;
+
+  // Match the 2 user clicks to Left post (0, netY) and Right post (W, netY) by horizontal proximity to their bases
+  const [c0, c1] = netPosts;
+  const dDirect = Math.hypot(c0[0] - bL[0], c0[1] - bL[1]) + Math.hypot(c1[0] - bR[0], c1[1] - bR[1]);
+  const dSwap = Math.hypot(c1[0] - bL[0], c1[1] - bL[1]) + Math.hypot(c0[0] - bR[0], c0[1] - bR[1]);
+  const pairs = dDirect <= dSwap
+    ? [{ x: 0, y: netY, u: c0[0], v: c0[1] }, { x: W, y: netY, u: c1[0], v: c1[1] }]
+    : [{ x: 0, y: netY, u: c1[0], v: c1[1] }, { x: W, y: netY, u: c0[0], v: c0[1] }];
+
+  // Scale image coordinates by typical frame scale (~1000px) during DLT normal equations for rock-solid conditioning
+  const scale = Math.max(100, Math.hypot(bR[0] - bL[0], bR[1] - bL[1]));
+  const ATA = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const ATb = [0, 0, 0];
+  const addEq = (row, rhs, weight = 1) => {
+    for (let r = 0; r < 3; r++) {
+      ATb[r] += weight * row[r] * rhs;
+      for (let c = 0; c < 3; c++) ATA[r][c] += weight * row[r] * row[c];
+    }
+  };
+
+  for (const pt of pairs) {
+    const g0 = h1[0] * pt.x + h2[0] * pt.y + h3[0];
+    const g1 = h1[1] * pt.x + h2[1] * pt.y + h3[1];
+    const g2 = h1[2] * pt.x + h2[2] * pt.y + h3[2];
+    const u = pt.u / scale, v = pt.v / scale;
+    const g0s = g0 / scale, g1s = g1 / scale;
+    addEq([postH / scale, 0, -u * postH], u * g2 - g0s);
+    addEq([0, postH / scale, -v * postH], v * g2 - g1s);
+  }
+  // Tiny ridge regularization stabilizes straight-on cameras where posts are nearly parallel in image
+  for (let i = 0; i < 3; i++) ATA[i][i] += 1e-11;
+
+  const p3 = solve(ATA, ATb);
+  if (!p3 || !p3.every(Number.isFinite)) return null;
+  // Sanity check: top points must project within ~25px of clicked tops (else invalid/twisted pair)
+  for (const pt of pairs) {
+    const ix = h1[0] * pt.x + h2[0] * pt.y + p3[0] * postH + h3[0];
+    const iy = h1[1] * pt.x + h2[1] * pt.y + p3[1] * postH + h3[1];
+    const iw = h1[2] * pt.x + h2[2] * pt.y + p3[2] * postH + h3[2];
+    if (Math.abs(iw) < 1e-9 || Math.hypot(ix / iw - pt.u, iy / iw - pt.v) > scale * 0.15) return null;
+  }
+  return { h1, h2, p3, h3 };
+}
+
 export function applyH(H, x, y) {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   const w = H[6] * x + H[7] * y + H[8];
@@ -180,12 +244,13 @@ export function applyH(H, x, y) {
 }
 
 export class Court {
-  constructor(corners, orientation = 'behind', marginM = null, sport = CURRENT_SPORT) {
+  constructor(corners, orientation = 'behind', marginM = null, sport = CURRENT_SPORT, netPosts = null) {
     this.sport = sport;
     const cfg = getSportConfig(sport);
     this.W = cfg.W;
     this.L = cfg.L;
     this.netY = cfg.L / 2;
+    this.postH = cfg.postHeight ?? 1.55;
     this.corners = orderCorners(corners);
     this.orientation = orientation;
 
@@ -199,11 +264,88 @@ export class Court {
     if (!this.H) throw new Error('Invalid court homography matrix');
     this.Hinv = invert3(this.H); // court -> image
     if (!this.Hinv) throw new Error('Cannot invert court homography matrix');
+
+    // Optional Full 3D Camera Projection P = [h1 | h2 | p3 | h3] calibrated from the 2 net post tops (Z = postH)
+    this.netPosts = Array.isArray(netPosts) && netPosts.length === 2 ? netPosts.map(p => [...p]) : null;
+    this.P = this.netPosts ? solveCamera3D(this.Hinv, this.W, this.netY, this.postH, this.netPosts) : null;
+    this.has3D = !!this.P;
   }
 
   toCourt(x, y) { return applyH(this.H, x, y); }
   toImg(x, y) { return applyH(this.Hinv, x, y) || [NaN, NaN]; }
   toImage(x, y) { return this.toImg(x, y); }
+
+  /** Project 3D court point (X, Y, Z metres, Z upward from court floor) into image px. */
+  toImg3D(x, y, z = 0) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return [NaN, NaN];
+    if (!this.P || z === 0) return this.toImg(x, y);
+    const { h1, h2, p3, h3 } = this.P;
+    const ix = h1[0] * x + h2[0] * y + p3[0] * z + h3[0];
+    const iy = h1[1] * x + h2[1] * y + p3[1] * z + h3[1];
+    const iw = h1[2] * x + h2[2] * y + p3[2] * z + h3[2];
+    if (Math.abs(iw) < 1e-9) return [NaN, NaN];
+    return [ix / iw, iy / iw];
+  }
+
+  /** Given a ground court coordinate (X, Y) and an image pixel (u, v) above it, solve metric elevation Z (m). */
+  heightAtCourtXY(u, v, x, y) {
+    if (!this.P || !Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const { h1, h2, p3, h3 } = this.P;
+    const g0 = h1[0] * x + h2[0] * y + h3[0];
+    const g1 = h1[1] * x + h2[1] * y + h3[1];
+    const g2 = h1[2] * x + h2[2] * y + h3[2];
+    const au = p3[0] - u * p3[2], bu = u * g2 - g0;
+    const av = p3[1] - v * p3[2], bv = v * g2 - g1;
+    const den = au * au + av * av;
+    if (den < 1e-12) return null;
+    const z = (au * bu + av * bv) / den;
+    return Number.isFinite(z) ? z : null;
+  }
+
+  /** Map an image pixel (u, v) to court (X, Y) on the horizontal plane at elevation Z (m). */
+  toCourtAtZ(u, v, z = 0) {
+    if (!this.P || z === 0) return this.toCourt(u, v);
+    const { h1, h2, p3, h3 } = this.P;
+    const mImg = [
+      h1[0], h2[0], h3[0] + p3[0] * z,
+      h1[1], h2[1], h3[1] + p3[1] * z,
+      h1[2], h2[2], h3[2] + p3[2] * z,
+    ];
+    const HinvZ = invert3(mImg);
+    return HinvZ ? applyH(HinvZ, u, v) : null;
+  }
+
+  /** Net-post ground anchor points [left, right] in court coordinates (m). */
+  postBases() {
+    return [[0, this.netY], [this.W, this.netY]];
+  }
+
+  /** Draw the 3D net posts and top tape over the court image when netPosts are calibrated. */
+  drawNet3D(ctx, color = '#00E5FF', lw = 2.5) {
+    if (!this.has3D) return;
+    const [bL, bR] = this.postBases();
+    const gL = this.toImg3D(bL[0], bL[1], 0), tL = this.toImg3D(bL[0], bL[1], this.postH);
+    const gR = this.toImg3D(bR[0], bR[1], 0), tR = this.toImg3D(bR[0], bR[1], this.postH);
+    const allOk = [gL, tL, gR, tR].every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (!allOk) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(...gL); ctx.lineTo(...tL);
+    ctx.moveTo(...gR); ctx.lineTo(...tR);
+    ctx.lineTo(...tL);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+    ctx.lineWidth = Math.max(1, lw * 0.55);
+    ctx.setLineDash([6, 4]);
+    const midL = this.toImg3D(bL[0], bL[1], this.postH * 0.52);
+    const midR = this.toImg3D(bR[0], bR[1], this.postH * 0.52);
+    ctx.beginPath();
+    ctx.moveTo(...midL); ctx.lineTo(...midR);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   inPlay(pt) {
     if (!pt || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) return false;

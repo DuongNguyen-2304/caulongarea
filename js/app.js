@@ -1,4 +1,4 @@
-﻿import { DEFAULT_CONFIG, loadConfig, saveConfig, importConfig, loadCorners, saveCorners } from './config.js';
+﻿import { DEFAULT_CONFIG, loadConfig, saveConfig, importConfig, loadCorners, saveCorners, loadNetPosts, saveNetPosts } from './config.js';
 import { openVideo, grabFrame, renderVideo } from './pipeline.js';
 import { PoseDetector } from './detector.js';
 import { ReIdEmbedder } from './reid.js';
@@ -571,6 +571,8 @@ async function loadVideo(file) {
   $('empty').hidden = true;
   $('stage-zoom-bar')?.removeAttribute('hidden');
   stage.points = orderCorners(loadCorners(v) || []);   // corners saved before auto-ordering may be in click order
+  stage.netPosts = loadNetPosts(v);
+  stage.pickPosts = false;
   stage.orientation = state.cfg.court.orientation;
   const initT = v.duration > 2 ? 2.0 : (range().start || 0);
   await refreshFrame(initT);
@@ -688,12 +690,41 @@ function onCourtChange() {
   const court = stage.court();
   if (!court) { setStatus('court-status', () => t('court.bad'), 'err'); return; }
   saveCorners(state.vid, stage.points.map(p => p.map(v => +v.toFixed(1))));
-  setStatus('court-status', () => t('court.ok'), 'ok');
-  if (!hadCourt && stage.drag < 0 && !state.dets.length && state.frame) { hadCourt = true; detectPlayers(); }
+  saveNetPosts(state.vid, stage.netPosts.map(p => p.map(v => +v.toFixed(1))));
+  updateNetPostUi(court);
+  setStatus('court-status', () => t('court.ok') + (court.has3D ? ' · 3D 1.55m ✓' : ''), 'ok');
+  if (!hadCourt && stage.drag < 0 && !stage.pickPosts && !state.dets.length && state.frame) { hadCourt = true; detectPlayers(); }
   hadCourt = true;
 }
+function updateNetPostUi(court = stage.court()) {
+  const btn = $('btn-net-posts'), clr = $('btn-clear-posts'), st = $('net-posts-status');
+  if (!btn) return;
+  const nP = stage.netPosts.length;
+  btn.textContent = stage.pickPosts ? '✓ Đang chấm 2 đỉnh cột (Bấm để xong)' : (nP === 2 ? '🥅 Sửa 2 đỉnh cột lưới (3D ✓)' : '🥅 Chấm đỉnh 2 cột lưới (Đo Smash 3D)');
+  btn.style.background = stage.pickPosts ? 'rgba(0, 229, 255, 0.2)' : '';
+  if (clr) clr.hidden = nP === 0;
+  if (st) {
+    if (court?.has3D) st.textContent = `✓ Đã chuẩn hóa 3D (${court.postH}m) — đo được độ cao đánh cầu & Smash 3D ăn điểm trực tiếp!`;
+    else if (nP === 2) st.textContent = '⚠ Vị trí 2 đỉnh cột chưa khớp mặt sân, hãy kéo lại đúng đỉnh cột lưới.';
+    else if (stage.pickPosts) st.textContent = `Chạm vào đỉnh cột lưới trái và phải trên ảnh (${nP}/2 điểm).`;
+    else st.textContent = 'Tùy chọn: chấm thêm đỉnh 2 cột lưới để bật tính tốc độ Smash 3D thực.';
+  }
+}
+$('btn-net-posts')?.addEventListener('click', () => {
+  if (!stage.court() && stage.points.length < 4) { toast('Vui lòng chấm đủ 4 góc sân trước!'); return; }
+  stage.pickPosts = !stage.pickPosts;
+  stage.draw();
+  updateNetPostUi();
+});
+$('btn-clear-posts')?.addEventListener('click', () => {
+  stage.netPosts = [];
+  stage.pickPosts = false;
+  if (state.vid) saveNetPosts(state.vid, []);
+  stage.draw();
+  onCourtChange();
+});
 $('btn-undo').onclick = () => stage.undo();
-$('btn-reset').onclick = () => stage.reset();
+$('btn-reset').onclick = () => { stage.reset(); updateNetPostUi(); };
 
 // ------------------------------------------------------------------ models
 async function getDetector(statusId) {
@@ -888,7 +919,7 @@ $('btn-render').onclick = async () => {
       }
     });
     const res = await renderVideo({
-      vid: state.vid, cfg, court: new Court(stage.points, cfg.court.orientation, cfg.court.marginM, cfg.sport),
+      vid: state.vid, cfg, court: new Court(stage.points, cfg.court.orientation, cfg.court.marginM, cfg.sport, stage.netPosts.length === 2 ? stage.netPosts : null),
       detector, reid, shuttle, assist, seeds, start, end, canvas: out, fileHandle, signal: state.abort.signal,
       review: cfg.score.enabled && cfg.score.review ? reviewScore : null,
       onProgress: p => {

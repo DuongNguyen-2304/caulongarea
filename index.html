@@ -13,11 +13,11 @@
   <script src="coi-serviceworker.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sports HUD AI - Tạo Video Thể Thao Phong Cách Truyền Hình (Cầu lông · Pickleball · Tennis)</title>
-  <link rel="stylesheet" href="css/style.css?v=20261212b">
+  <link rel="stylesheet" href="css/style.css?v=20261212c">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Bebas+Neue&display=swap" rel="stylesheet">
-  <script type="module" src="js/app.js?v=20261212b"></script>
+  <script type="module" src="js/app.js?v=20261212c"></script>
 </head>
 <body>
   <div id="browser-warn" class="browser-warn" role="alert" hidden>
@@ -269,6 +269,11 @@
           <button class="ghost" id="btn-undo">↶ <span data-i18n="undo"></span></button>
           <button class="ghost" id="btn-reset">🔄 <span data-i18n="reset"></span></button>
         </div>
+        <div class="row" style="margin-top: 8px; align-items: center; flex-wrap: wrap;">
+          <button type="button" class="ghost" id="btn-net-posts" style="border-color: rgba(0, 229, 255, 0.45); color: var(--cyan); flex: 1;">🥅 Chấm đỉnh 2 cột lưới (Đo Smash 3D)</button>
+          <button type="button" class="ghost danger" id="btn-clear-posts" hidden style="padding: 8px 10px;">✕ Xóa cột</button>
+        </div>
+        <div id="net-posts-status" class="hint" style="margin-top: 4px;"></div>
         <div class="callout" style="padding: 10px 14px; margin-top: 10px; border-radius: 8px; font-size: 12.5px; border-left: 3px solid var(--cyan);">
           💡 <b>Hướng dẫn:</b> Nhấp 4 góc ngoài của sân đôi trên hình theo thứ tự bất kỳ. Kéo thả các điểm để đường màu xanh khớp với vạch sân. Vùng đệm 40% cho phép kéo điểm ra ngoài video nếu sân bị khuất mép. Bạn có thể dùng thanh tua ở trên để chọn khung hình rõ nhất.
         </div>

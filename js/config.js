@@ -97,6 +97,21 @@ export function saveCorners(vid, corners) {
   try { localStorage.setItem(cornerKey(vid), JSON.stringify(corners)); } catch { /* ignore */ }
 }
 
+const postsKey = vid => `bhud.netposts.v1.${vid.file.name}|${vid.file.size}|${vid.width}x${vid.height}`;
+export function loadNetPosts(vid) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(postsKey(vid)) || 'null');
+    if (Array.isArray(saved) && saved.length === 2) return saved;
+  } catch { /* ignore */ }
+  return [];
+}
+export function saveNetPosts(vid, posts) {
+  try {
+    if (posts?.length === 2) localStorage.setItem(postsKey(vid), JSON.stringify(posts));
+    else localStorage.removeItem(postsKey(vid));
+  } catch { /* ignore */ }
+}
+
 export const QUALITY_MULTIPLIERS = {
   ultra: 0.48,  // Gốc / 4K 2160p nét căng (20-35 Mbps cho 1080p, 55-95 Mbps cho 2160p)
   high: 0.26,   // Tiêu chuẩn chất lượng cao (12-22 Mbps cho 1080p, 30-50 Mbps cho 2160p)

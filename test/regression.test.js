@@ -9,7 +9,7 @@ import { Court, orderCorners, courtLines, applyH, SPORT_CONFIGS } from '../js/co
 import { PlayerTracker, interpolateBetween, footPoint, defaultAnchors, isSeatedSpectator } from '../js/players.js';
 import { StatsTracker, playerMetrics, trailsAt } from '../js/stats.js';
 import { bitrateFor, DEFAULT_CONFIG } from '../js/config.js';
-import { analyzeShuttle } from '../js/rally.js';
+import { analyzeShuttle, fitTrajectorySpeed3D, markSmashes } from '../js/rally.js';
 import {
   createDefaultLiveState,
   addPoint,
@@ -567,6 +567,139 @@ async function runAll() {
     const speeds = an.hits.map(h => h.speed).filter(Boolean);
     assert.ok(speeds.some(s => s >= 150), `Fast 0.20s cross-court smash should compute realistic high speed, got: ${JSON.stringify(speeds)}`);
     assert.ok(speeds.every(s => s >= 35), `Bogus slow <35 km/h speeds (like 18 km/h) must be filtered out, got: ${JSON.stringify(speeds)}`);
+  });
+
+  // --------------------------------------------------------------------------
+  // SUITE 8: 3D Net-Post Calibration (P3x4) & 3D Smash Speed Recovery
+  // --------------------------------------------------------------------------
+  console.log('\n--- Suite 8: 3D Net-Post Calibration & Unreturned 3D Smash Speed ---');
+
+  function makeSyntheticCamera() {
+    // Realistic elevated behind-court broadcast camera at (3.05, 19.5, 4.2) looking at (3.05, 6.7, 0.5)
+    const cam = [3.05, 19.5, 4.2];
+    const target = [3.05, 6.7, 0.5];
+    const fRaw = [target[0] - cam[0], target[1] - cam[1], target[2] - cam[2]];
+    const fLen = Math.hypot(...fRaw);
+    const fwd = fRaw.map(v => v / fLen); // unit vector along camera optical axis (+Zc)
+    const worldUp = [0, 0, 1];
+    // right = worldUp x fwd so X goes left->right (0..W) matching broadcast TL/TR convention
+    const rRaw = [
+      worldUp[1] * fwd[2] - worldUp[2] * fwd[1],
+      worldUp[2] * fwd[0] - worldUp[0] * fwd[2],
+      worldUp[0] * fwd[1] - worldUp[1] * fwd[0],
+    ];
+    const rLen = Math.hypot(...rRaw);
+    const right = rRaw.map(v => v / rLen);
+    // down = right x fwd (image +v goes down on screen)
+    const down = [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0],
+    ];
+    const fx = 1000, fy = 1000, cx = 640, cy = 360;
+    const project = (x, y, z) => {
+      const dx = x - cam[0], dy = y - cam[1], dz = z - cam[2];
+      const xc = dx * right[0] + dy * right[1] + dz * right[2];
+      const yc = dx * down[0] + dy * down[1] + dz * down[2];
+      const zc = dx * fwd[0] + dy * fwd[1] + dz * fwd[2];
+      return [cx + (fx * xc) / zc, cy + (fy * yc) / zc];
+    };
+    return { project };
+  }
+
+  test('Court 3D: solves P=[h1|h2|p3|h3] from 2 net post tops and accurately recovers height & 3D coordinates', () => {
+    const { project } = makeSyntheticCamera();
+    const corners = [
+      project(0, 0, 0),
+      project(6.1, 0, 0),
+      project(6.1, 13.4, 0),
+      project(0, 13.4, 0),
+    ];
+    const netPosts = [
+      project(0, 6.7, 1.55),
+      project(6.1, 6.7, 1.55),
+    ];
+    const court = new Court(corners, 'behind', null, 'badminton', netPosts);
+    assert.strictEqual(court.has3D, true, 'Court must activate 3D mode when 2 valid net posts are given');
+    assert.strictEqual(court.postH, 1.55, 'Badminton net post height must be 1.55m');
+
+    // Test 3D forward projection (toImg3D) vs ground-truth pinhole camera
+    const [uGT, vGT] = project(3.05, 3.0, 2.65);
+    const [u3d, v3d] = court.toImg3D(3.05, 3.0, 2.65);
+    const errPx = Math.hypot(u3d - uGT, v3d - vGT);
+    assert.ok(errPx < 0.5, `toImg3D reprojection error must be < 0.5px, got ${errPx.toFixed(4)}px`);
+
+    // Test elevation recovery from pixel + ground (X, Y)
+    const zEst = court.heightAtCourtXY(uGT, vGT, 3.05, 3.0);
+    assert.ok(zEst != null && Math.abs(zEst - 2.65) < 0.03, `Expected Z=2.65m ±0.03m, got ${zEst}`);
+
+    // Test inverse mapping at fixed elevation Z=2.65m
+    const xyEst = court.toCourtAtZ(uGT, vGT, 2.65);
+    assert.ok(xyEst && Math.hypot(xyEst[0] - 3.05, xyEst[1] - 3.0) < 0.03,
+      `Expected (3.05, 3.0) at Z=2.65m, got ${JSON.stringify(xyEst)}`);
+  });
+
+  test('Rally 3D: recovers unreturned winner smash speed via 3D ballistic fitting and marks smash=true', () => {
+    const { project } = makeSyntheticCamera();
+    const corners = [
+      project(0, 0, 0),
+      project(6.1, 0, 0),
+      project(6.1, 13.4, 0),
+      project(0, 13.4, 0),
+    ];
+    const netPosts = [project(0, 6.7, 1.55), project(6.1, 6.7, 1.55)];
+    const court = new Court(corners, 'behind', null, 'badminton', netPosts);
+
+    const makeBox = (x, y, id) => {
+      const [fx, fy] = project(x, y, 0);
+      const [hx, hy] = project(x, y, 1.75);
+      const bh = Math.max(20, fy - hy);
+      const bw = bh * 0.38;
+      return [fx - bw / 2, hy, fx + bw / 2, fy, id, x, y];
+    };
+
+    const fps = 30;
+    const boxes = Array.from({ length: 30 }, () => [
+      makeBox(3.05, 3.0, 0), // Far player (smash hitter)
+      makeBox(2.5, 10.5, 1), // Near player (receiver who misses)
+    ]);
+
+    const raw = Array.from({ length: 30 }, () => null);
+    // Lift from near player (f=4..12) rising to far player smash contact (3.05, 3.0, 2.75) at f=12
+    for (let f = 4; f <= 12; f++) {
+      const t = (f - 4) / 8;
+      const sx = 2.5 + (3.05 - 2.5) * t;
+      const sy = 10.5 + (3.0 - 10.5) * t;
+      const sz = 1.0 + 1.75 * t;
+      raw[f] = project(sx, sy, sz);
+    }
+
+    // Unreturned smash from f=12 at true v0 = 266.3 km/h (vx=8, vy=72, vz=-15 m/s) with aerodynamic drag
+    const g = 9.81, kd = g / 49.0;
+    const vx = 8.0, vy = 72.0, vz = -15.0;
+    const v0 = Math.hypot(vx, vy, vz); // 73.98 m/s = 266.3 km/h
+    for (let f = 13; f <= 17; f++) {
+      const dt = (f - 12) / fps;
+      const tau = Math.log1p(kd * v0 * dt) / (kd * v0);
+      raw[f] = project(3.05 + vx * tau, 3.0 + vy * tau, 2.75 + vz * tau - 0.5 * g * dt * dt);
+    }
+
+    const an = analyzeShuttle(raw, boxes, { fps, width: 1280, court3D: court });
+    markSmashes(an, boxes, fps, 100);
+
+    const smashHit = an.hits.find(h => h.player === 0 && h.speed3d === true);
+    assert.ok(smashHit, `Expected an unreturned smash hit from player 0 with speed3d=true, got hits: ${JSON.stringify(an.hits)}`);
+    const trueKmh = v0 * 3.6;
+    assert.ok(Math.abs(smashHit.speed - trueKmh) < trueKmh * 0.15,
+      `Expected 3D fitted smash speed within 15% of ${trueKmh.toFixed(1)} km/h, got ${smashHit.speed} km/h`);
+    assert.ok(smashHit.z >= 2.4 && smashHit.z <= 3.0, `Expected hit contact elevation Z ~2.75m, got ${smashHit.z}`);
+    assert.strictEqual(smashHit.smash, true, 'Unreturned steep 3D smash must be classified as smash=true');
+
+    // Direct unit check on fitTrajectorySpeed3D
+    const fitPts = [12, 13, 14, 15, 16, 17].map(f => [f, raw[f][0], raw[f][1]]);
+    const fitRes = fitTrajectorySpeed3D(fitPts, [3.05, 3.0, 2.75], 12, fps, 1280, court);
+    assert.ok(fitRes && Math.abs(fitRes.kmh - trueKmh) < 15,
+      `fitTrajectorySpeed3D should recover ~${trueKmh.toFixed(1)} km/h, got ${fitRes?.kmh}`);
   });
 
   // --------------------------------------------------------------------------

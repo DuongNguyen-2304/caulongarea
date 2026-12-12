@@ -209,7 +209,7 @@ export async function renderVideo(opts) {
   }
   interpolateBetween(snaps, boxes, stride);   // detection every `stride` frames: smooth positions in between
 
-  const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y) }) : null;
+  const an = useShuttle ? analyzeShuttle(rawShuttle, boxes, { fps, width: W, others, cands, toImg: (x, y) => court.toImg(x, y), court3D: court }) : null;
   // rallies from serve to serve (players' positions vs the service lines) when serves were found; else hit chains
   const serves = an ? detectServes(boxes, { fps }) : [];
   if (serves.length >= 2) an.rallies = ralliesFromServes(an, serves, boxes, fps);
